@@ -1,0 +1,253 @@
+#include "ui/blackjack_window.h"
+
+#include <cairomm/context.h>
+#include <cairomm/refptr.h>
+#include <gdkmm/texture.h>
+#include <glibmm/refptr.h>
+#include <glibmm/ustring.h>
+#include <gtkmm/snapshot.h>
+#include <math.h>  // M_PI
+#include <pangomm/fontdescription.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "model/card.h"
+#include "ui/draw_helpers.h"
+#include "ui/table_layout.h"
+
+// ---------------------------------------------------------------- dynamic table layer
+
+// Text for a hand's total, e.g. "Soft 17" or "Blackjack".
+static Glib::ustring describe(const Hand& hand, bool after_split = false) {
+    HandValue v = evaluate(hand);
+    if (is_blackjack(hand) && !after_split) return "Blackjack";
+    if (v.soft && v.total < 21) return "Soft " + std::to_string(v.total);
+    return std::to_string(v.total);
+}
+
+void BlackjackWindow::draw_bet_spot(const Cairo::RefPtr<Cairo::Context>& cr, double cx, double cy,
+                                    int amount, const std::string* editing) {
+    // printed betting circle
+    ellipse_path(cr, cx, cy, 46, 34);
+    cr->set_source_rgba(1, 1, 1, 0.05);
+    cr->fill_preserve();
+    cr->set_source_rgba(0.98, 0.84, 0.42, 0.75);
+    cr->set_line_width(2);
+    cr->stroke();
+    ellipse_path(cr, cx, cy, 40, 28);
+    cr->set_source_rgba(0.98, 0.84, 0.42, 0.35);
+    cr->set_line_width(1);
+    cr->stroke();
+
+    if (amount < 0) return;  // just the circle (chips drawn as moving sprites)
+    if (amount == 0 && !editing) {
+        draw_text(cr, "BET", "Sans Bold 12", cx, cy, 0.98, 0.84, 0.42);
+        return;
+    }
+
+    // break the bet into chips, one stack per denomination
+    std::vector<std::pair<int, int>> stacks;
+    int rest = amount;
+    for (int d : {500, 100, 25, 5, 1}) {
+        int n = rest / d;
+        rest %= d;
+        if (n > 0) stacks.push_back({d, std::min(n, 14)});
+    }
+    const double rx = 17, ry = 7, thick = 4;
+    double spacing = 30;
+    double sx = cx - spacing * (stacks.size() - 1) / 2.0;
+    for (size_t s = 0; s < stacks.size(); ++s) {
+        double x = sx + s * spacing;
+        double base = cy + 6 + (s % 2 ? 4 : 0);
+        ellipse_path(cr, x + 2, base + thick + 3, rx + 2, ry + 1);
+        cr->set_source_rgba(0, 0, 0, 0.35);
+        cr->fill();
+        for (int i = 0; i < stacks[s].second; ++i)
+            draw_chip(cr, x, base - i * thick, rx, ry, thick, chip_color(stacks[s].first));
+    }
+
+    // amount label; while typing a bet it shows the digits and a cursor
+    Glib::ustring label = editing ? "$" + *editing + "|" : "$" + std::to_string(amount);
+    auto layout = table_.create_pango_layout(label);
+    layout->set_font_description(Pango::FontDescription("Sans Bold 13"));
+    int w, h;
+    layout->get_pixel_size(w, h);
+    double lx = cx + 56, ly = cy;
+    rounded_rect(cr, lx, ly - h / 2.0 - 4, w + 16, h + 8, (h + 8) / 2.0);
+    cr->set_source_rgba(0, 0, 0, editing ? 0.75 : 0.5);
+    cr->fill_preserve();
+    if (editing) {
+        cr->set_source_rgb(0.98, 0.84, 0.42);
+        cr->set_line_width(1.5);
+        cr->stroke();
+    } else {
+        cr->begin_new_path();
+    }
+    draw_text(cr, label, "Sans Bold 13", lx + 8, ly, 1, 1, 1, false);
+}
+
+void BlackjackWindow::draw_static(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height,
+                                  double cx, double cyc, double R, double banner_y) {
+    const double gold[] = {0.98, 0.84, 0.42};
+    draw_room(cr, width, height);
+    draw_felt(cr, width, height, cx, cyc, R);
+
+    // printed felt layout
+    draw_arc_text(cr, "BLACKJACK PAYS 3 TO 2", "Serif Bold 16", cx, cyc, (banner_y + 46) - cyc, 3,
+                  gold[0], gold[1], gold[2], 0.9);
+    draw_arc_text(cr, "Dealer must draw to 16 and stand on all 17s", "Serif Italic 11", cx, cyc,
+                  (banner_y + 72) - cyc, 1, 1, 1, 1, 0.65);
+    for (double off : {28.0, 84.0}) {
+        double rad = (banner_y + off) - cyc;
+        double span = std::min(0.9, 330.0 / rad);
+        cr->begin_new_path();
+        cr->arc(cx, cyc, rad, M_PI / 2 - span, M_PI / 2 + span);
+        cr->set_source_rgba(gold[0], gold[1], gold[2], 0.45);
+        cr->set_line_width(1.5);
+        cr->stroke();
+    }
+
+
+    draw_rail(cr, width, height, cx, cyc, R);
+}
+
+// The table itself (room, felt, printing, rail). Nothing here changes during
+// play, so it is rendered once into a texture and only redone when the window
+// size changes. As a texture, repainting any part of it (e.g. behind a moving
+// chip) is just a copy, instead of replaying all the gradients and text.
+Glib::RefPtr<Gdk::Texture> BlackjackWindow::background_texture(int width, int height) {
+    std::string key = std::to_string(width) + "x" + std::to_string(height) + "@" +
+                      std::to_string(cards_.get_scale_factor());
+    if (!bg_texture_ || key != bg_key_) {
+        const TableLayout L = table_layout(width, height, kCardH);
+        bg_texture_ = render_texture(0, 0, width, height,
+                                     [&](const Cairo::RefPtr<Cairo::Context>& cr) {
+                                         draw_static(cr, width, height, L.cx, L.cyc, L.R,
+                                                     L.banner_y);
+                                     });
+        bg_key_ = key;
+    }
+    return bg_texture_;
+}
+
+// Everything that changes during play, drawn on the layer above the table.
+// Each item is its own small cairo region and the cards are GPU textures, so
+// an animation frame never re-uploads the full-window background.
+void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, int width,
+                                 int height) {
+    const TableLayout L = table_layout(width, height, kCardH);
+    const double cx = L.cx;
+    const double gold[] = {0.98, 0.84, 0.42};
+    using Ctx = Cairo::RefPtr<Cairo::Context>;
+    last_w_ = width;
+    last_h_ = height;
+
+    snapshot->append_texture(background_texture(width, height),
+                             Gdk::Graphene::Rect(0, 0, width, height));
+
+    int on_table = static_cast<int>(dealer_.size());
+    for (const PlayerHand& h : hands_) on_table += static_cast<int>(h.cards.size());
+    int used = std::max(0, shoe_.capacity() - shoe_.remaining() - on_table);
+    cached_region(snapshot, "discard", std::to_string((used + 5) / 6), 0, 0, 200, 190,
+                  [&](const Ctx& cr) { draw_discard(cr, 46, 16); });
+    cached_region(snapshot, "shoe", std::to_string(shoe_.remaining()), width - 200, 0, 200, 190,
+                  [&](const Ctx& cr) { draw_shoe(cr, width - 170, 36); });
+
+    // wager in the betting circle
+    int shown_bet =
+        (phase_ == Phase::PlayerTurn || phase_ == Phase::DealerTurn) ? total_wager() : bet_;
+    if (!fly_chips_.empty() && now() < payout_end_) shown_bet = -1;  // chips are in the air
+    if (bet_editing_) shown_bet = bet_input_.empty() ? 0 : std::stoi(bet_input_);
+    cached_region(snapshot, "bet",
+                  std::to_string(shown_bet) + (bet_editing_ ? "|" + bet_input_ : std::string()),
+                  cx - 140, L.bet_y - 110, 340, 160, [&](const Ctx& cr) {
+                      draw_bet_spot(cr, cx, L.bet_y, shown_bet,
+                                    bet_editing_ ? &bet_input_ : nullptr);
+                  });
+
+    // hand labels (only counting cards that have landed face up)
+    if (dealer_.empty()) {
+        cached_region(snapshot, "title", "", cx - 320, L.dealer_y + 20, 640, 80, [&](const Ctx& cr) {
+            draw_text(cr, "♠ ♥ Blackjack ♣ ♦", "Serif Bold 40", cx, L.dealer_y + 60, gold[0],
+                      gold[1], gold[2]);
+        });
+    } else {
+        Hand dv = visible(dealer_, dealer_anim_, true);
+        Glib::ustring dl = dv.empty() ? Glib::ustring("Dealer") : "Dealer  ·  " + describe(dv);
+        cached_region(snapshot, "dealer_label", dl, cx - 200, L.dealer_y - 30, 400, 30,
+                      [&](const Ctx& cr) {
+                          draw_text(cr, dl, "Sans Bold 13", cx, L.dealer_y - 14, 1, 1, 1);
+                      });
+
+        // one label per player hand; the hand being played is highlighted
+        size_t n = hands_.size();
+        for (size_t i = 0; i < n; ++i) {
+            const PlayerHand& h = hands_[i];
+            Hand pv = visible(h.cards, h.anims, false);
+            Glib::ustring label = n == 1 ? std::string("You") : "Hand " + std::to_string(i + 1);
+            if (!pv.empty()) label += "  ·  " + describe(pv, n > 1);
+            if (!h.result.empty()) label += "  ·  " + h.result;
+            bool active = n > 1 && phase_ == Phase::PlayerTurn && i == active_;
+            if (active) label = "▸ " + label;
+            double hc = hand_center(i, n, width);
+            double lw = n == 1 ? 400 : std::min(400.0, (width - 120.0) / n);
+            const char* font = n > 2 ? "Sans Bold 11" : "Sans Bold 13";
+            cached_region(snapshot, "player_label" + std::to_string(i),
+                          label + (active ? "*" : "") + font, hc - lw / 2, L.player_y - 30, lw, 30,
+                          [&](const Ctx& cr) {
+                              if (active)
+                                  draw_text(cr, label, font, hc, L.player_y - 14, gold[0], gold[1],
+                                            gold[2]);
+                              else
+                                  draw_text(cr, label, font, hc, L.player_y - 14, 1, 1, 1);
+                          });
+        }
+    }
+
+    // message banner (hidden when there's nothing to say)
+    if (!message_.empty())
+    cached_region(snapshot, "banner", message_, 0, L.banner_y - 30, width, 60, [&](const Ctx& cr) {
+        auto layout = table_.create_pango_layout(message_);
+        layout->set_font_description(Pango::FontDescription("Sans Bold 16"));
+        int w, h;
+        layout->get_pixel_size(w, h);
+        double bw = w + 36, bh = h + 14;
+        rounded_rect(cr, cx - bw / 2, L.banner_y - bh / 2, bw, bh, bh / 2);
+        cr->set_source_rgba(0, 0, 0, 0.55);
+        cr->fill();
+        draw_text(cr, message_, "Sans Bold 16", cx, L.banner_y, 1, 1, 1);
+    });
+
+    // player's bankroll, sitting on the rail/floor at bottom-left. Between
+    // rounds the next bet already sits on the table, so it's left out of the
+    // shown balance (during a round balance_ has it taken off already).
+    bool in_round = phase_ == Phase::PlayerTurn || phase_ == Phase::DealerTurn;
+    int on_circle = in_round ? 0 : std::max(0, shown_bet);
+    const int balance_shown = std::max(0, shown_balance() - on_circle);
+    cached_region(snapshot, "balance", std::to_string(balance_shown), 0, height - 85, 280, 85,
+                  [&](const Ctx& cr) {
+                      draw_chip(cr, 36, height - 44, 14, 6, 4, chip_color(100));
+                      draw_chip(cr, 36, height - 48, 14, 6, 4, chip_color(25));
+                      draw_chip(cr, 36, height - 52, 14, 6, 4, chip_color(5));
+                      draw_text(cr, "BALANCE", "Sans Bold 9", 58, height - 62, 0.85, 0.75, 0.6,
+                                false);
+                      draw_text(cr, "$" + std::to_string(balance_shown), "Sans Bold 18", 58,
+                                height - 42, 1, 1, 1, false);
+                  });
+
+
+    // cards on top
+    if (!dealer_.empty()) {
+        size_t n = hands_.size();
+        for (size_t i = 0; i < n; ++i)
+            draw_hand(snapshot, hands_[i].cards, hands_[i].anims, hand_center(i, n, width),
+                      L.player_y, card_step(n), L.shoe_x, L.shoe_y, false);
+        draw_hand(snapshot, dealer_, dealer_anim_, cx, L.dealer_y, 36, L.shoe_x, L.shoe_y, true);
+    }
+
+    draw_flying_chips(snapshot, width, height);
+}

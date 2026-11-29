@@ -1,0 +1,253 @@
+#pragma once
+// The main game window: game state, input handling and all rendering.
+// Its member functions are implemented across the ui/*.cpp files, grouped by
+// concern (game flow, animation, card drawing, table scenery, ...).
+
+#include <cairomm/context.h>
+#include <cairomm/refptr.h>
+#include <cairomm/surface.h>
+#include <gdkmm/enums.h>
+#include <gdkmm/frameclock.h>
+#include <gdkmm/texture.h>
+#include <glib.h>
+#include <glibmm/refptr.h>
+#include <glibmm/ustring.h>
+#include <gtkmm/box.h>
+#include <gtkmm/button.h>
+#include <gtkmm/drawingarea.h>
+#include <gtkmm/dropdown.h>
+#include <gtkmm/enums.h>
+#include <gtkmm/label.h>
+#include <gtkmm/overlay.h>
+#include <gtkmm/snapshot.h>
+#include <gtkmm/switch.h>
+#include <gtkmm/window.h>
+
+#include <cstddef>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "audio/audio.h"
+#include "model/card.h"
+#include "model/shoe.h"
+#include "ui/card_layer.h"
+
+enum class Phase { Betting, PlayerTurn, DealerTurn, RoundOver };
+
+class BlackjackWindow : public Gtk::Window {
+public:
+    BlackjackWindow();
+
+private:
+    static constexpr int kStartBalance = 1000;
+    static constexpr int kMinBet = 10;
+    static constexpr double kCardW = 96;
+    static constexpr double kCardH = 136;
+
+    // game actions
+    void change_bet(int delta);
+    void deal();
+    void hit();
+    void stand();
+    void double_down();
+    void split();
+    void surrender();
+    bool can_surrender() const;
+    bool resolve_peek();  // early surrender: dealer checks for blackjack after you act
+
+    // Surrender rule. Changes in Options take effect at the next deal.
+    enum class SurrenderRule { Off, Late, Early };
+    SurrenderRule surrender_rule_ = SurrenderRule::Late;
+    SurrenderRule surrender_rule_next_ = SurrenderRule::Late;
+    bool peek_pending_ = false;  // dealer hasn't checked for blackjack yet
+    void finish_hand();
+    void await_player();
+    void after_player_card();
+    bool can_split() const;
+    bool can_double() const;
+    int total_wager() const;
+    void start_dealer_turn();
+    void dealer_step();
+    void settle();
+    void update_controls();
+
+    // drawing
+    // The table background, rendered once per window size into a GPU texture.
+    Glib::RefPtr<Gdk::Texture> background_texture(int width, int height);
+    Glib::RefPtr<Gdk::Texture> bg_texture_;
+    std::string bg_key_;
+    struct CardAnim {
+        double start;          // when the card leaves the shoe (seconds, monotonic clock)
+        bool sounded = false;  // its "deal" sound has been played
+        // When hands are re-arranged (a split), a card glides from (fx, fy)
+        // to its new spot starting at move_start.
+        double move_start = -1;
+        double fx = 0, fy = 0;
+    };
+    struct PlayerHand {
+        Hand cards;
+        std::vector<CardAnim> anims;
+        int bet = 0;
+        bool doubled = false;
+        bool split_aces = false;  // split aces get one card and can't be re-split
+        bool surrendered = false;
+        Glib::ustring result;     // WIN / LOSE / PUSH / BUST / BLACKJACK after settling
+    };
+    static constexpr size_t kMaxHands = 4;
+    static constexpr double kSlide = 0.28;  // seconds for cards to glide on a split
+    double hand_center(size_t i, size_t n, int width) const;
+    static double card_step(size_t n_hands);
+    void remember_card_positions();
+    int last_w_ = 1000, last_h_ = 660;  // size of the card layer at the last draw
+    void draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, int width, int height);
+    void draw_hand(const Glib::RefPtr<Gtk::Snapshot>& snapshot, const Hand& hand,
+                   const std::vector<CardAnim>& anims, double cx, double y, double step,
+                   double shoe_x, double shoe_y, bool is_dealer);
+    Glib::RefPtr<Gdk::Texture> card_texture(const Card* card);  // nullptr = card back
+    void redraw();
+    static constexpr double kPad = 8;  // texture margin for the card's drop shadow
+    std::vector<Glib::RefPtr<Gdk::Texture>> textures_;  // 52 faces + back
+
+    // Small dynamic items (labels, chips, shoe…) are rasterised into textures
+    // and only re-rendered when their content key changes.
+    struct CachedRegion {
+        std::string key;
+        Glib::RefPtr<Gdk::Texture> texture;
+    };
+    std::map<std::string, CachedRegion> regions_;
+    void cached_region(const Glib::RefPtr<Gtk::Snapshot>& snapshot, const std::string& name,
+                       std::string key, double x, double y, double w, double h,
+                       const std::function<void(const Cairo::RefPtr<Cairo::Context>&)>& paint);
+    Glib::RefPtr<Gdk::Texture> render_texture(
+        double x, double y, double w, double h,
+        const std::function<void(const Cairo::RefPtr<Cairo::Context>&)>& paint);
+    int texture_scale_ = 0;
+    Hand visible(const Hand& hand, const std::vector<CardAnim>& anims, bool is_dealer) const;
+    void draw_card(const Cairo::RefPtr<Cairo::Context>& cr, const Card& c, double x, double y);
+    void draw_card_back(const Cairo::RefPtr<Cairo::Context>& cr, double x, double y);
+    void draw_court(const Cairo::RefPtr<Cairo::Context>& cr, const Card& c, double x, double y);
+    void draw_court_half(const Cairo::RefPtr<Cairo::Context>& cr, const Card& c);
+    void draw_text(const Cairo::RefPtr<Cairo::Context>& cr, const Glib::ustring& text,
+                   const char* font, double x, double y, double r, double g, double b,
+                   bool center = true);
+    void draw_arc_text(const Cairo::RefPtr<Cairo::Context>& cr, const Glib::ustring& text,
+                       const char* font, double cx, double cy, double radius, double spacing,
+                       double r, double g, double b, double a);
+    void draw_room(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height);
+    void draw_felt(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height, double cx,
+                   double cyc, double R);
+    void draw_rail(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height, double cx,
+                   double cyc, double R);
+    void draw_shoe(const Cairo::RefPtr<Cairo::Context>& cr, double x, double y);
+    void draw_discard(const Cairo::RefPtr<Cairo::Context>& cr, double x, double y);
+    void draw_bet_spot(const Cairo::RefPtr<Cairo::Context>& cr, double cx, double cy, int amount,
+                       const std::string* editing = nullptr);
+
+    // Typed bet entry: "/" starts, digits/Backspace edit, Enter confirms, Esc cancels.
+    bool bet_editing_ = false;
+    std::string bet_input_;
+    bool handle_bet_entry_key(guint keyval);
+    void commit_bet_input();
+
+    // Chips moving at the end of a round: winnings come from the dealer to
+    // the bet, then stake + winnings go to the balance; lost stakes go to the
+    // dealer. Each chip travels from -> via (leg 1) and via -> to (leg 2).
+    enum class ChipAt { Dealer, Bet, Balance };
+    struct FlyChip {
+        int denom;         // colour
+        int value;         // added to the shown balance when it lands there
+        ChipAt from, via, to;
+        int from_i, via_i, to_i;  // position in the stack at each place
+        double t1 = -1;    // leg 1 start; -1 = starts out sitting at `via`
+        double t2 = -1;    // leg 2 start; -1 = no second leg (vanishes at `via`)
+    };
+    static constexpr double kChipFly = 0.24;
+    std::vector<FlyChip> fly_chips_;
+    double payout_start_ = 0, payout_end_ = 0;
+    bool payout_bet_sounded_ = true, payout_bank_sounded_ = true;
+    bool payout_has_winnings_ = false;
+    void start_payout(int stake_back, int lost, int winnings);
+    int shown_balance() const;
+    void draw_flying_chips(const Glib::RefPtr<Gtk::Snapshot>& snapshot, int width, int height);
+    Glib::RefPtr<Gdk::Texture> chip_texture(int denom);
+    std::map<int, Glib::RefPtr<Gdk::Texture>> chip_textures_;
+
+    Cairo::RefPtr<Cairo::ImageSurface> felt_noise_;
+    void draw_static(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height, double cx,
+                     double cyc, double R, double banner_y);
+
+    bool on_key(guint keyval, guint keycode, Gdk::ModifierType state);
+
+    Shoe shoe_{6};
+    std::vector<PlayerHand> hands_;  // more than one after splitting
+    size_t active_ = 0;              // hand currently being played
+    Hand dealer_;
+    Phase phase_ = Phase::Betting;
+    int balance_ = kStartBalance;
+    int bet_ = 50;          // bet chosen for the next round
+    Glib::ustring message_;  // banner text; empty = no banner
+    bool hole_revealed_ = false;
+
+    // animation
+    static constexpr double kFly = 0.30;      // seconds for a card to travel from the shoe
+    static constexpr double kStagger = 0.17;  // gap between consecutive cards
+    static constexpr double kFlip = 0.24;     // hole-card flip duration
+    static double now();
+    void deal_to(Hand& hand, std::vector<CardAnim>& anims);
+    void reveal_hole();
+    void after_anims(std::function<void()> fn);
+    bool betting_open() const;
+    void ensure_ticking();
+    bool on_tick(const Glib::RefPtr<Gdk::FrameClock>& clock);
+    std::vector<CardAnim> dealer_anim_;
+    double next_slot_ = 0;     // earliest time the next card may leave the shoe
+    double anim_end_ = 0;      // when everything queued so far has finished moving
+    double flip_start_ = -1;
+    bool flip_sounded_ = true;
+    bool busy_ = false;        // input locked while cards are moving
+    guint tick_id_ = 0;
+
+    Audio audio_;
+
+    Gtk::Box root_{Gtk::Orientation::VERTICAL};
+    Gtk::Overlay overlay_;
+    Gtk::DrawingArea table_;
+    CardLayer cards_;
+    Gtk::Box bar_{Gtk::Orientation::HORIZONTAL, 8};
+    Gtk::Button bet_down_{"Bet −10"};
+    Gtk::Button bet_up_{"Bet +10"};
+    Gtk::Button deal_btn_{"Deal"};
+    Gtk::Button hit_btn_{"Hit"};
+    Gtk::Button stand_btn_{"Stand"};
+    Gtk::Button double_btn_{"Double"};
+    Gtk::Button split_btn_{"Split"};
+    Gtk::Button surrender_btn_{"Surrender"};
+
+    // Options: a round button in the bottom-right corner opens a large panel
+    // over the table (inset so the table's edges stay visible).
+    Gtk::Box options_panel_{Gtk::Orientation::VERTICAL};
+    Gtk::Box options_inner_{Gtk::Orientation::VERTICAL, 14};
+    Gtk::Label options_title_{"Options"};
+    Gtk::Switch sound_check_;
+    Gtk::DropDown surrender_drop_{std::vector<Glib::ustring>{"Off", "Late", "Early"}};
+    Gtk::Button resume_btn_{"Resume"};
+    Gtk::Button reset_btn_{"Reset balance to $1000"};
+    Gtk::Button quit_btn_{"Quit"};
+    Gtk::Button options_btn_;
+
+    // Basic strategy chart: a second round button beside the options button
+    // opens a panel with the hard / soft / pairs charts.
+    Gtk::Button chart_btn_;
+    Gtk::Box chart_panel_{Gtk::Orientation::VERTICAL, 4};
+    Gtk::Label chart_title_{"Basic Strategy"};
+    Gtk::Label chart_rules_;
+    Gtk::DrawingArea chart_area_;
+    void build_chart_panel();
+    void show_chart(bool show);
+    void draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height);
+    void build_options_menu();
+    void show_options(bool show);
+    void reset_balance();
+};
