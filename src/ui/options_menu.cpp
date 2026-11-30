@@ -39,6 +39,10 @@ void BlackjackWindow::build_options_menu() {
         .options-panel .options-hint { color: rgba(244, 239, 226, 0.55); font-size: 13px; }
         .options-panel button { min-height: 44px; font-size: 16px; border-radius: 12px; }
         .options-panel .options-row { padding: 6px 0; }
+        /* Some desktop themes give scrollbar sliders negative margins, which
+           GTK warns about; this covers every scrollbar in the window,
+           including the ones in the drop-down lists' popups. */
+        scrollbar slider { min-width: 6px; min-height: 6px; margin: 0; }
     )css");
     Gtk::StyleProvider::add_provider_for_display(get_display(), css,
                                                  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);

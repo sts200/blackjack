@@ -35,8 +35,6 @@ void BlackjackWindow::build_decision_log() {
         .log-panel .log-bad { color: #ff8a80; font-weight: bold; }
         .log-panel .log-chart { color: rgba(244, 239, 226, 0.8); }
         .log-panel scrolledwindow { background: transparent; }
-        /* some desktop themes give the slider negative margins, which GTK warns about */
-        .log-panel scrollbar slider { min-width: 6px; min-height: 6px; margin: 0; }
     )css");
     Gtk::StyleProvider::add_provider_for_display(get_display(), css,
                                                  GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
