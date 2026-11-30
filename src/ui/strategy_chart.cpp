@@ -62,11 +62,10 @@ void BlackjackWindow::show_chart(bool show) {
     chart_rules_.set_text(std::string("6 decks · dealer stands on soft 17 · double after split · ") +
                           surr);
     chart_panel_.set_visible(show);
-    bar_.set_sensitive(!show);  // the bottom buttons are off while the chart is open
     if (show)
         chart_area_.queue_draw();  // re-mark the current hand
     else
-        update_controls();
+        unset_focus();  // keys go back to the game
 }
 
 void BlackjackWindow::draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height) {

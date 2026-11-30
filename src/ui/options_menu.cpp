@@ -144,15 +144,13 @@ void BlackjackWindow::build_options_menu() {
 }
 
 void BlackjackWindow::show_options(bool show) {
-    if (show) {
-        chart_panel_.set_visible(false);  // opening options closes the chart...
-        bar_.set_sensitive(true);         // ...so its lock on the bottom buttons goes too
-    }
+    if (show) chart_panel_.set_visible(false);  // opening options closes the chart
     options_panel_.set_visible(show);
+    update_controls();
     if (show)
         resume_btn_.grab_focus();
     else
-        update_controls();  // hands keyboard focus back to the game
+        unset_focus();  // keys go back to the game
 }
 
 void BlackjackWindow::reset_balance() {

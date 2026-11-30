@@ -58,6 +58,7 @@ private:
     void split();
     void surrender();
     bool can_act() const;  // the player's turn, and no cards are moving
+    bool can_deal_now() const;  // between rounds with a bet placed, or out of chips (restart)
 
     // pacing the round
     void play(Next next);  // carry on with `next` once the cards in the air have landed
@@ -195,15 +196,6 @@ private:
     Gtk::Overlay overlay_;
     Gtk::DrawingArea table_;
     CardLayer cards_;
-    Gtk::Box bar_{Gtk::Orientation::HORIZONTAL, 8};
-    Gtk::Button bet_down_{"Bet −10"};
-    Gtk::Button bet_up_{"Bet +10"};
-    Gtk::Button deal_btn_{"Deal"};
-    Gtk::Button hit_btn_{"Hit"};
-    Gtk::Button stand_btn_{"Stand"};
-    Gtk::Button double_btn_{"Double"};
-    Gtk::Button split_btn_{"Split"};
-    Gtk::Button surrender_btn_{"Surrender"};
 
     // Options: a round button in the bottom-right corner opens a large panel
     // over the table (inset so the table's edges stay visible).

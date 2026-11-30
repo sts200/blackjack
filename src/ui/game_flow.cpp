@@ -83,6 +83,10 @@ void BlackjackWindow::deal() {
 
 bool BlackjackWindow::can_act() const { return !busy_ && game_.phase() == Phase::PlayerTurn; }
 
+bool BlackjackWindow::can_deal_now() const {
+    return betting_open() && (game_.can_deal() || game_.out_of_chips());
+}
+
 // Every move first lets the dealer peek (early surrender only): if the dealer
 // has blackjack, the round ends without the move being made.
 
@@ -262,18 +266,8 @@ bool BlackjackWindow::betting_open() const {
     return !busy_ && (p == Phase::Betting || p == Phase::RoundOver);
 }
 
+// The game is played from the keyboard (see on_key); the only control that
+// follows the game's state is the options menu's reset button.
 void BlackjackWindow::update_controls() {
-    bool betting = betting_open();
-    bool playing = can_act();
-    bet_down_.set_sensitive(betting && game_.bet() > 0);
-    bet_up_.set_sensitive(betting && game_.bet() + Game::kMinBet <= game_.balance());
-    deal_btn_.set_sensitive(betting && (game_.can_deal() || game_.out_of_chips()));
-    deal_btn_.set_label(game_.out_of_chips() ? "Restart" : "Deal");
-    hit_btn_.set_sensitive(playing);
-    stand_btn_.set_sensitive(playing);
-    double_btn_.set_sensitive(playing && game_.can_double());
-    split_btn_.set_sensitive(playing && game_.can_split());
-    surrender_btn_.set_sensitive(playing && game_.can_surrender());
-    reset_btn_.set_sensitive(betting && game_.balance() != Game::kStartBalance);
-    if (betting) deal_btn_.grab_focus();
+    reset_btn_.set_sensitive(betting_open() && game_.balance() != Game::kStartBalance);
 }
