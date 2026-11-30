@@ -75,9 +75,9 @@ void BlackjackWindow::draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int wi
 
     // Which cell matches the hand being played right now (if any)?
     Cell mark;
-    if (game_.phase() == Phase::PlayerTurn && game_.active() < game_.hands().size() &&
+    if (game_.phase() == Phase::PlayerTurn && game_.active_seat() == game_.you() &&
         !game_.dealer().empty())
-        mark = locate(ch, game_.hands()[game_.active()].cards, game_.dealer()[0]);
+        mark = locate(ch, game_.active_hand().cards, game_.dealer()[0]);
 
     struct Table {
         const char* title;

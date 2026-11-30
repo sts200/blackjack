@@ -58,7 +58,10 @@ private:
     void double_down();
     void split();
     void surrender();
-    bool can_act() const;  // the player's turn, and no cards are moving
+    bool can_act() const;  // your turn, and no cards are moving
+    void make_move(strategy::Action action);  // on the active hand, yours or a bot's
+    void bot_move();  // a bot's turn: a short pause, then its basic strategy move
+    bool turn_started_ = false;  // the active hand's turn has begun (not still dealing)
     bool can_deal_now() const;  // between rounds with a bet placed, or out of chips (restart)
 
     // pacing the round
@@ -84,16 +87,30 @@ private:
         double move_start = -1;
         double fx = 0, fy = 0;
     };
-    std::vector<std::vector<CardAnim>> hand_anims_;  // one per player hand, one per card
+    using HandAnims = std::vector<CardAnim>;  // one per card
+    std::vector<std::vector<HandAnims>> seat_anims_;  // per seat, per hand (as game_.seats())
     static constexpr double kSlide = 0.28;  // seconds for cards to glide on a split
     double hand_center(size_t i, size_t n, int width) const;
     static double card_step(size_t n_hands);
+    // Where a player hand is drawn: the centre of its cards, the top edge of
+    // the first card, how far each card sits from the one before (across, and
+    // down for a bot's stacked cards), and their size (1 = full size).
+    struct Spot {
+        double cx, y, step, scale;
+        double width;       // room for the hand's label
+        double step_y = 0;  // stacked cards: each one this much lower
+        double bottom(size_t n_cards) const {  // lowest edge of the cards
+            return y + kCardH * scale + step_y * (n_cards > 0 ? n_cards - 1 : 0);
+        }
+    };
+    Spot hand_spot(size_t seat, size_t hand, int width, int height) const;
     void remember_card_positions();
     int last_w_ = 1000, last_h_ = 660;  // size of the card layer at the last draw
     void draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, int width, int height);
     void draw_hand(const Glib::RefPtr<Gtk::Snapshot>& snapshot, const Hand& hand,
                    const std::vector<CardAnim>& anims, double cx, double y, double step,
-                   double shoe_x, double shoe_y, bool is_dealer);
+                   double shoe_x, double shoe_y, bool is_dealer, double scale = 1.0,
+                   double step_y = 0);
     Glib::RefPtr<Gdk::Texture> card_texture(const Card* card);  // nullptr = card back
     void redraw();
     static constexpr double kPad = 8;  // texture margin for the card's drop shadow
@@ -208,6 +225,9 @@ private:
     Gtk::Label options_title_{"Options"};
     Gtk::Switch sound_check_;
     Gtk::DropDown surrender_drop_{std::vector<Glib::ustring>{"Off", "Late", "Early"}};
+    // you plus 0–6 bots
+    Gtk::DropDown players_drop_{
+        std::vector<Glib::ustring>{"Just you", "2", "3", "4", "5", "6", "7"}};
     Gtk::Button resume_btn_{"Resume"};
     Gtk::Button reset_btn_{"Reset balance to $1000"};
     Gtk::Button quit_btn_{"Quit"};

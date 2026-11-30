@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <vector>
 
+#include "model/bot.h"
 #include "model/card.h"
 
 namespace {
@@ -84,8 +85,10 @@ TEST(GameDeal, DealsTwoCardsEachAndTakesTheBet) {
     EXPECT_EQ(g.hands()[0].bet, Game::kDefaultBet);
     EXPECT_EQ(g.dealer().size(), 2u);
     EXPECT_EQ(g.dealer()[0].rank, 7);  // up card
+    std::vector<Game::Dealt> dealt = g.take_dealt();
+    ASSERT_EQ(dealt.size(), 4u);
     std::vector<int> order{0, Game::kDealer, 0, Game::kDealer};
-    EXPECT_EQ(g.take_dealt(), order);
+    for (size_t i = 0; i < 4; ++i) EXPECT_EQ(dealt[i].seat, order[i]) << i;
     EXPECT_TRUE(g.take_dealt().empty());
 }
 
@@ -279,7 +282,10 @@ TEST(GameSplit, MakesTwoHandsEachWithTheBet) {
     EXPECT_EQ(g.total_wager(), 100);
     EXPECT_EQ(g.hands()[0].cards.size(), 2u);  // 8, 3
     EXPECT_EQ(g.hands()[1].cards.size(), 1u);  // 8, waiting for its second card
-    EXPECT_EQ(g.take_dealt(), std::vector<int>{0});
+    std::vector<Game::Dealt> dealt = g.take_dealt();
+    ASSERT_EQ(dealt.size(), 1u);
+    EXPECT_EQ(dealt[0].seat, 0);
+    EXPECT_EQ(dealt[0].hand, 0);
 }
 
 TEST(GameSplit, TenValueCardsSplit) {
@@ -351,7 +357,8 @@ TEST(GameSurrender, LateSurrenderReturnsHalf) {
     stack(g, {10, 10, 6, 7});
     g.deal();
     ASSERT_TRUE(g.can_surrender());
-    EXPECT_EQ(g.surrender(), Next::Settle);
+    EXPECT_EQ(g.surrender(), Next::NextHand);
+    EXPECT_EQ(g.next_hand(), Next::Settle);  // no hand left for the dealer to play
     Settlement s = g.settle();
     EXPECT_EQ(g.hands()[0].outcome, Outcome::Surrender);
     EXPECT_EQ(s.returned, 25);
@@ -365,7 +372,7 @@ TEST(GameSurrender, OffMeansNoSurrender) {
     stack(g, {10, 10, 6, 7});
     g.deal();
     EXPECT_FALSE(g.can_surrender());
-    EXPECT_EQ(g.surrender(), Next::Player);
+    EXPECT_EQ(g.surrender(), Next::Player);  // not allowed: nothing happens
 }
 
 TEST(GameSurrender, NotAfterSplitting) {
@@ -383,8 +390,7 @@ TEST(GameSurrender, RuleChangeAppliesFromNextDeal) {
     g.set_surrender_rule(SurrenderRule::Off);
     EXPECT_EQ(g.surrender_rule(), SurrenderRule::Late);
     EXPECT_TRUE(g.can_surrender());
-    g.surrender();
-    g.settle();
+    finish(g, g.surrender());
     stack(g, {10, 10, 6, 7});
     g.deal();
     EXPECT_EQ(g.surrender_rule(), SurrenderRule::Off);
@@ -397,20 +403,22 @@ TEST(GameSurrender, EarlySurrenderBeatsDealerBlackjack) {
     stack(g, {10, 1, 6, 13});  // dealer has blackjack
     EXPECT_EQ(g.deal(), Next::Player);  // no peek yet
     EXPECT_TRUE(g.can_surrender());
-    EXPECT_EQ(g.surrender(), Next::Settle);
+    EXPECT_EQ(g.surrender(), Next::NextHand);
+    EXPECT_EQ(g.next_hand(), Next::Settle);
     g.settle();
     EXPECT_EQ(g.hands()[0].outcome, Outcome::Surrender);
     EXPECT_EQ(g.balance(), 975);
 }
 
-TEST(GameSurrender, EarlyPeekEndsRoundWhenPlayerActs) {
+TEST(GameSurrender, EarlyPeekEndsTurnWhenPlayerActs) {
     Game g;
     g.set_surrender_rule(SurrenderRule::Early);
     stack(g, {10, 1, 6, 13});
     g.deal();
     g.take_dealt();
-    EXPECT_EQ(g.hit(), Next::Settle);
-    EXPECT_TRUE(g.take_dealt().empty());  // the hit card was never dealt
+    EXPECT_EQ(g.hit(), Next::NextHand);   // the dealer peeks: no card
+    EXPECT_TRUE(g.take_dealt().empty());
+    EXPECT_EQ(g.next_hand(), Next::Settle);
     g.settle();
     EXPECT_EQ(g.hands()[0].outcome, Outcome::Lose);
     EXPECT_EQ(g.balance(), 950);
@@ -421,9 +429,182 @@ TEST(GameSurrender, EarlyPeekWithoutBlackjackLetsTheMoveHappen) {
     g.set_surrender_rule(SurrenderRule::Early);
     stack(g, {10, 1, 6, 8, 2});
     g.deal();
-    EXPECT_FALSE(g.resolve_peek());
     EXPECT_EQ(g.hit(), Next::Player);
     EXPECT_EQ(g.hands()[0].cards.size(), 3u);
+}
+
+// ---------------------------------------------------------------- other players
+
+// Let the bots play until it's your turn, the dealer's, or time to settle.
+Next run_bots(Game& g, Next next) {
+    for (;;) {
+        if (next == Next::NextHand)
+            next = g.next_hand();
+        else if (next == Next::Player && g.bot_turn())
+            next = make_move(g, basic_strategy_move(g));
+        else
+            return next;
+    }
+}
+
+TEST(GameSeats, YouSitInTheMiddleAndBotsFillOutwards) {
+    auto positions = [](int players) {
+        Game g;
+        g.set_players(players);
+        g.deal();
+        std::vector<int> p;
+        for (const Seat& s : g.seats()) p.push_back(s.position);
+        EXPECT_EQ(g.seats()[g.you()].position, Game::kYourPosition);
+        EXPECT_FALSE(g.seats()[g.you()].bot);
+        return p;
+    };
+    EXPECT_EQ(positions(1), (std::vector<int>{3}));
+    EXPECT_EQ(positions(2), (std::vector<int>{2, 3}));
+    EXPECT_EQ(positions(3), (std::vector<int>{2, 3, 4}));
+    EXPECT_EQ(positions(5), (std::vector<int>{1, 2, 3, 4, 5}));
+    EXPECT_EQ(positions(7), (std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+}
+
+TEST(GameSeats, PlayerCountIsClampedAndAppliesFromNextDeal) {
+    Game g;
+    g.set_players(0);
+    EXPECT_EQ(g.next_players(), 1);
+    g.set_players(12);
+    EXPECT_EQ(g.next_players(), Game::kMaxPlayers);
+    EXPECT_EQ(g.players(), 1);
+    g.deal();
+    EXPECT_EQ(g.players(), 7);
+}
+
+TEST(GameSeats, DealsRoundTheTableFromTheDealersLeft) {
+    Game g;
+    g.set_players(3);
+    stack(g, {10, 10, 5, 7, 7, 9, 6, 10});
+    g.deal();
+    std::vector<Game::Dealt> dealt = g.take_dealt();
+    std::vector<int> order{0, 1, 2, Game::kDealer, 0, 1, 2, Game::kDealer};
+    ASSERT_EQ(dealt.size(), order.size());
+    for (size_t i = 0; i < order.size(); ++i) EXPECT_EQ(dealt[i].seat, order[i]) << i;
+    EXPECT_EQ(g.you(), 1u);
+    EXPECT_EQ(g.seats()[0].hands[0].bet, Game::kBotBet);
+    EXPECT_EQ(g.hands()[0].bet, Game::kDefaultBet);
+}
+
+TEST(GameSeats, BotsPlayBeforeAndAfterYou) {
+    Game g;
+    g.set_players(3);
+    // bot 10,7 (stands) · you 10,9 · bot 5,6 (doubles v 7, gets 10) · dealer 7,10
+    stack(g, {10, 10, 5, 7, 7, 9, 6, 10, 10});
+    Next next = run_bots(g, g.deal());
+    ASSERT_EQ(next, Next::Player);
+    EXPECT_TRUE(g.your_turn());
+    EXPECT_EQ(g.active_seat(), g.you());
+    EXPECT_EQ(g.seats()[0].hands[0].cards.size(), 2u);  // the first bot stood
+
+    next = run_bots(g, g.stand());
+    EXPECT_EQ(next, Next::Dealer);
+    const PlayerHand& last = g.seats()[2].hands[0];
+    EXPECT_TRUE(last.doubled);
+    EXPECT_EQ(last.cards.size(), 3u);
+
+    Settlement s = finish(g, next);
+    EXPECT_EQ(g.seats()[0].hands[0].outcome, Outcome::Push);
+    EXPECT_EQ(g.hands()[0].outcome, Outcome::Win);
+    EXPECT_EQ(g.seats()[2].hands[0].outcome, Outcome::Win);
+    EXPECT_EQ(s.wagered, 50);  // only your money counts
+    EXPECT_EQ(s.returned, 100);
+    EXPECT_EQ(g.balance(), 1050);
+}
+
+TEST(GameSeats, NaturalsAreSkipped) {
+    Game g;
+    g.set_players(3);
+    // bot A,K · you 10,6 · bot 9,9 · dealer 7,10
+    stack(g, {1, 10, 9, 7, 13, 6, 9, 10});
+    EXPECT_EQ(g.deal(), Next::Player);
+    EXPECT_EQ(g.active_seat(), 1u);  // straight to you
+    EXPECT_TRUE(g.your_turn());
+}
+
+TEST(GameSeats, DealerPlaysWhileAnyHandStands) {
+    Game g;
+    g.set_players(2);
+    // bot 10,9 · you 10,6 · dealer 10,6; you hit and bust, the dealer still draws
+    stack(g, {10, 10, 10, 9, 6, 6, 10, 5});
+    run_bots(g, g.deal());
+    ASSERT_TRUE(g.your_turn());
+    Next next = run_bots(g, g.hit());
+    EXPECT_EQ(next, Next::Dealer);
+    finish(g, next);
+    EXPECT_EQ(g.dealer().size(), 3u);
+    EXPECT_EQ(g.hands()[0].outcome, Outcome::Bust);
+    EXPECT_EQ(g.seats()[0].hands[0].outcome, Outcome::Lose);  // 19 v 21
+}
+
+TEST(GameSeats, NoDealerPlayWhenEveryHandIsDone) {
+    Game g;
+    g.set_players(2);
+    // bot 10,6 v 10 surrenders · you 10,6 hit and bust · dealer 10,7
+    stack(g, {10, 10, 10, 6, 6, 7, 10});
+    run_bots(g, g.deal());
+    ASSERT_TRUE(g.your_turn());
+    EXPECT_TRUE(g.seats()[0].hands[0].surrendered);
+    EXPECT_EQ(run_bots(g, g.hit()), Next::Settle);
+}
+
+TEST(GameSeats, BotSplitsAndPlaysEachHand) {
+    Game g;
+    g.set_players(2);
+    // bot 8,8 v 6 splits: 8,3 doubles (gets 10), 8,10 stands · you 10,9 · dealer 6,10
+    stack(g, {8, 10, 6, 8, 9, 10, 3, 10, 10});
+    run_bots(g, g.deal());
+    ASSERT_TRUE(g.your_turn());
+    const Seat& bot = g.seats()[0];
+    ASSERT_EQ(bot.hands.size(), 2u);
+    EXPECT_TRUE(bot.hands[0].doubled);
+    EXPECT_EQ(bot.hands[0].bet, 2 * Game::kBotBet);
+    EXPECT_EQ(bot.hands[1].cards.size(), 2u);
+    EXPECT_EQ(g.balance(), 950);  // bots never touch your balance
+}
+
+TEST(GameSeats, EarlySurrenderLetsEverySeatDecide) {
+    Game g;
+    g.set_players(3);
+    g.set_surrender_rule(SurrenderRule::Early);
+    // bot 10,6 · you 10,7 · bot 9,9 · dealer A,K (blackjack)
+    stack(g, {10, 10, 9, 1, 6, 7, 9, 13});
+    Next next = run_bots(g, g.deal());
+    ASSERT_TRUE(g.your_turn());
+    EXPECT_TRUE(g.seats()[0].hands[0].surrendered);  // 16 v A: surrender early
+    g.take_dealt();
+    next = run_bots(g, g.stand());
+    EXPECT_TRUE(g.take_dealt().empty());  // nobody drew a card
+    EXPECT_EQ(next, Next::Settle);
+    g.settle();
+    EXPECT_EQ(g.seats()[0].hands[0].outcome, Outcome::Surrender);
+    EXPECT_EQ(g.hands()[0].outcome, Outcome::Lose);
+    EXPECT_EQ(g.seats()[2].hands[0].outcome, Outcome::Lose);
+}
+
+TEST(GameSeats, DealerBlackjackEndsTheRoundForEveryone) {
+    Game g;
+    g.set_players(3);
+    stack(g, {10, 10, 1, 1, 6, 7, 13, 13});  // third seat has blackjack too
+    EXPECT_EQ(g.deal(), Next::Settle);
+    g.settle();
+    EXPECT_EQ(g.seats()[0].hands[0].outcome, Outcome::Lose);
+    EXPECT_EQ(g.hands()[0].outcome, Outcome::Lose);
+    EXPECT_EQ(g.seats()[2].hands[0].outcome, Outcome::Push);
+}
+
+TEST(BasicStrategyMove, FollowsTheChartForTheActiveHand) {
+    Game g;
+    stack(g, {6, 6, 5, 10, 2});  // 11 v 6, then a 2
+    g.deal();
+    EXPECT_EQ(basic_strategy_move(g), strategy::Action::Double);
+    g.hit();  // 13 v 6
+    ASSERT_TRUE(g.your_turn());
+    EXPECT_EQ(basic_strategy_move(g), strategy::Action::Stand);
 }
 
 }  // namespace

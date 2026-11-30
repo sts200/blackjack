@@ -11,6 +11,7 @@
 #include <string>
 
 #include "model/card.h"
+#include "model/bot.h"
 #include "model/game.h"
 #include "model/strategy.h"
 
@@ -68,15 +69,14 @@ void BlackjackWindow::build_decision_log() {
     update_log_summary();
 }
 
-// Judge the move about to be made on the active hand against basic strategy
-// for this round's rules and what the player could do, and log it (newest
-// first).
+// Judge the move you're about to make against basic strategy for this
+// round's rules and what you could do (the same move a bot would make), and
+// log it (newest first).
 void BlackjackWindow::record_decision(strategy::Action taken) {
     using namespace strategy;
-    const Hand& hand = game_.hands()[game_.active()].cards;
+    const Hand& hand = game_.active_hand().cards;
     const Card& up = game_.dealer()[0];
-    Allowed allowed{game_.can_double(), game_.can_split(), game_.can_surrender()};
-    Action best = best_action(chart(game_.surrender_rule()), hand, up, allowed);
+    Action best = basic_strategy_move(game_);
     bool match = taken == best;
 
     log_grid_.insert_row(1);

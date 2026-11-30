@@ -168,14 +168,18 @@ Glib::RefPtr<Gdk::Texture> BlackjackWindow::card_texture(const Card* card) {
 // Draws a hand, including cards still flying in from the shoe. Each card
 // travels along an eased path, rotating into place and flipping face-up
 // as it lands. The dealer's hole card stays face down until revealed.
+// `scale` shrinks the cards (to fit a seat); `step` is already scaled.
+// `step_y` stacks the cards downwards instead (a bot's hand).
 void BlackjackWindow::draw_hand(const Glib::RefPtr<Gtk::Snapshot>& snapshot, const Hand& hand,
                                 const std::vector<CardAnim>& anims, double cx, double y,
-                                double step, double shoe_x, double shoe_y, bool is_dealer) {
+                                double step, double shoe_x, double shoe_y, bool is_dealer,
+                                double scale, double step_y) {
     const double t = now();
     size_t started = 0;
     while (started < anims.size() && t >= anims[started].start) ++started;
 
-    double total_w = kCardW + step * (started == 0 ? 0 : started - 1);
+    const double cw = kCardW * scale, ch = kCardH * scale;
+    double total_w = cw + step * (started == 0 ? 0 : started - 1);
     double x0 = cx - total_w / 2;
     const Gdk::Graphene::Rect bounds(-kCardW / 2 - kPad, -kCardH / 2 - kPad, kCardW + 2 * kPad,
                                      kCardH + 2 * kPad);
@@ -183,7 +187,7 @@ void BlackjackWindow::draw_hand(const Glib::RefPtr<Gtk::Snapshot>& snapshot, con
     for (size_t i = 0; i < started; ++i) {
         double p = std::clamp((t - anims[i].start) / kFly, 0.0, 1.0);
         double e = 1 - std::pow(1 - p, 3);  // ease-out
-        double tx = x0 + i * step, ty = y;
+        double tx = x0 + i * step, ty = y + i * step_y;
         double px = shoe_x + (tx - shoe_x) * e;
         double py = shoe_y + (ty - shoe_y) * e;
         double rot = (1 - e) * -0.55;
@@ -212,9 +216,9 @@ void BlackjackWindow::draw_hand(const Glib::RefPtr<Gtk::Snapshot>& snapshot, con
         }
 
         snapshot->save();
-        snapshot->translate(Gdk::Graphene::Point(px + kCardW / 2, py + kCardH / 2));
+        snapshot->translate(Gdk::Graphene::Point(px + cw / 2, py + ch / 2));
         snapshot->rotate(static_cast<float>(rot * 180 / M_PI));
-        snapshot->scale(static_cast<float>(sx * lift), static_cast<float>(lift));
+        snapshot->scale(static_cast<float>(sx * lift * scale), static_cast<float>(lift * scale));
         snapshot->append_texture(card_texture(face_up ? &hand[i] : nullptr), bounds);
         snapshot->restore();
     }

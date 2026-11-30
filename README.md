@@ -13,6 +13,7 @@ A desktop blackjack game for Linux, written in C++17 with GTK4 (gtkmm) and SDL3.
 - Basic strategy chart that highlights the play for your current hand
 - Decision log beside the table: every move you make, the basic strategy move, and your match rate
 - Hi-Lo card count (running count, true count, decks left) beside the table, hidden until you switch it on
+- Up to 6 other players who play perfect basic strategy, so there are more cards to count
 - Cards and decks left shown under the shoe
 - Full keyboard control, including typed bets
 
@@ -23,6 +24,7 @@ A desktop blackjack game for Linux, written in C++17 with GTK4 (gtkmm) and SDL3.
 - Double down on any first two cards, including after a split
 - Split any pair (including any two 10-value cards) up to 4 hands; split aces get one card each and can't be split again
 - Surrender: **late** by default; can be switched to early or off in the options menu (takes effect the next round)
+- Players: just you by default; the options menu adds up to 6 bots (7 seats in all, from the next round). You sit in the middle seat and the bots take the seats nearest you. Play goes round the table from the dealer's left (the right of the screen). Bots bet $10 a hand with unlimited money, so only your balance moves
 - You start with $1000; the minimum bet is $10. Run out of chips and press Enter or Space to restart: your balance goes back to $1000 and you place a new bet before dealing
 
 ## Building
@@ -67,7 +69,7 @@ The game is played with the keyboard:
 | C | Show or hide the card count |
 | M | Mute or unmute sound |
 
-The two round buttons in the bottom-right corner open the **basic strategy chart** and the **options menu** (sound, surrender rule, reset balance, quit). Esc closes either one.
+The two round buttons in the bottom-right corner open the **basic strategy chart** and the **options menu** (sound, surrender rule, number of players, reset balance, quit). Esc closes either one.
 
 ## Project layout
 

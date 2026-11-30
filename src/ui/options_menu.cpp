@@ -116,6 +116,26 @@ void BlackjackWindow::build_options_menu() {
         row->append(surrender_drop_);
         options_inner_.append(*row);
     }
+    {
+        auto row = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::HORIZONTAL, 12);
+        row->add_css_class("options-row");
+        auto labels = Gtk::make_managed<Gtk::Box>(Gtk::Orientation::VERTICAL, 2);
+        auto label = Gtk::make_managed<Gtk::Label>("Players");
+        label->set_halign(Gtk::Align::START);
+        auto sub = Gtk::make_managed<Gtk::Label>("Others play perfect basic strategy  ·  from the next hand");
+        sub->set_halign(Gtk::Align::START);
+        sub->add_css_class("options-hint");
+        labels->append(*label);
+        labels->append(*sub);
+        labels->set_hexpand(true);
+        players_drop_.set_valign(Gtk::Align::CENTER);
+        players_drop_.set_selected(0);  // just you
+        players_drop_.property_selected().signal_changed().connect(
+            [this] { game_.set_players(static_cast<int>(players_drop_.get_selected()) + 1); });
+        row->append(*labels);
+        row->append(players_drop_);
+        options_inner_.append(*row);
+    }
 
     auto sep = Gtk::make_managed<Gtk::Separator>();
     sep->set_margin_top(6);

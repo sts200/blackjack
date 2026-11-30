@@ -323,9 +323,8 @@ void BlackjackWindow::draw_shoe(const Cairo::RefPtr<Cairo::Context>& cr, double 
 
 // Discard holder on the dealer's right; grows as cards are used.
 void BlackjackWindow::draw_discard(const Cairo::RefPtr<Cairo::Context>& cr, double x, double y) {
-    int on_table = static_cast<int>(game_.dealer().size());
-    for (const PlayerHand& h : game_.hands()) on_table += static_cast<int>(h.cards.size());
-    int used = std::max(0, game_.shoe().capacity() - game_.shoe().remaining() - on_table);
+    int used = std::max(0, game_.shoe().capacity() - game_.shoe().remaining() -
+                               game_.cards_on_table());
     int layers = std::min(28, (used + 5) / 6);
 
     cr->save();

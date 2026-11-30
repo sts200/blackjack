@@ -88,9 +88,10 @@ void BlackjackWindow::count_landed_cards(double t) {
                 changed = true;
             }
     };
-    const std::vector<PlayerHand>& hands = game_.hands();
-    for (size_t h = 0; h < hand_anims_.size() && h < hands.size(); ++h)
-        count(hands[h].cards, hand_anims_[h], false);
+    const std::vector<Seat>& seats = game_.seats();
+    for (size_t s = 0; s < seat_anims_.size() && s < seats.size(); ++s)
+        for (size_t h = 0; h < seat_anims_[s].size() && h < seats[s].hands.size(); ++h)
+            count(seats[s].hands[h].cards, seat_anims_[s][h], false);
     count(game_.dealer(), dealer_anim_, true);
     if (changed) update_count_labels();
 }

@@ -164,9 +164,8 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
     snapshot->append_texture(background_texture(width, height),
                              Gdk::Graphene::Rect(0, 0, width, height));
 
-    int on_table = static_cast<int>(game_.dealer().size());
-    for (const PlayerHand& h : game_.hands()) on_table += static_cast<int>(h.cards.size());
-    int used = std::max(0, game_.shoe().capacity() - game_.shoe().remaining() - on_table);
+    int used = std::max(0, game_.shoe().capacity() - game_.shoe().remaining() -
+                               game_.cards_on_table());
     cached_region(snapshot, "discard", std::to_string((used + 5) / 6), 0, 0, 200, 190,
                   [&](const Ctx& cr) { draw_discard(cr, 46, 16); });
     cached_region(snapshot, "shoe", std::to_string(game_.shoe().remaining()), width - 200, 0, 200, 190,
@@ -187,7 +186,6 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
 
     // hand labels (only counting cards that have landed face up)
     const Hand& dealer = game_.dealer();
-    const std::vector<PlayerHand>& hands = game_.hands();
     if (dealer.empty()) {
         cached_region(snapshot, "title", "", cx - 320, L.dealer_y + 20, 640, 80, [&](const Ctx& cr) {
             draw_text(cr, "♠ ♥ Blackjack ♣ ♦", "Serif Bold 40", cx, L.dealer_y + 60, gold[0],
@@ -202,27 +200,68 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
                       });
 
         // one label per player hand; the hand being played is highlighted
-        size_t n = hands.size();
-        for (size_t i = 0; i < n; ++i) {
-            const PlayerHand& h = hands[i];
-            Hand pv = visible(h.cards, hand_anims_[i], false);
-            Glib::ustring label = n == 1 ? std::string("You") : "Hand " + std::to_string(i + 1);
-            if (!pv.empty()) label += "  ·  " + describe(pv, n > 1);
-            if (h.outcome != Outcome::Pending) label += std::string("  ·  ") + outcome_label(h.outcome);
-            bool active = n > 1 && phase == Phase::PlayerTurn && i == game_.active();
-            if (active) label = "▸ " + label;
-            double hc = hand_center(i, n, width);
-            double lw = n == 1 ? 400 : std::min(400.0, (width - 120.0) / n);
-            const char* font = n > 2 ? "Sans Bold 11" : "Sans Bold 13";
-            cached_region(snapshot, "player_label" + std::to_string(i),
-                          label + (active ? "*" : "") + font, hc - lw / 2, L.player_y - 30, lw, 30,
-                          [&](const Ctx& cr) {
-                              if (active)
-                                  draw_text(cr, label, font, hc, L.player_y - 14, gold[0], gold[1],
-                                            gold[2]);
-                              else
-                                  draw_text(cr, label, font, hc, L.player_y - 14, 1, 1, 1);
-                          });
+        // (when there's more than one to tell apart)
+        const std::vector<Seat>& seats = game_.seats();
+        const bool alone = seats.size() == 1;
+        for (size_t s = 0; s < seats.size() && s < seat_anims_.size(); ++s) {
+            const Seat& seat = seats[s];
+            const size_t n = seat.hands.size();
+            for (size_t i = 0; i < n && i < seat_anims_[s].size(); ++i) {
+                const PlayerHand& h = seat.hands[i];
+                Hand pv = visible(h.cards, seat_anims_[s][i], false);
+                // Alone, a hand's label reads "Hand 2 · 17 · WIN". With other
+                // players there's less room: split hands drop the name, and a
+                // bot's result goes under its cards.
+                Glib::ustring label, below;
+                auto add = [&label](const Glib::ustring& part) {
+                    if (part.empty()) return;
+                    label += (label.empty() ? "" : "  ·  ") + part;
+                };
+                const char* result = h.outcome != Outcome::Pending ? outcome_label(h.outcome) : "";
+                if (alone)
+                    add(n == 1 ? std::string("You") : "Hand " + std::to_string(i + 1));
+                else if (n == 1)
+                    add(seat.bot ? "Bot" : "You");
+                if (!pv.empty()) add(describe(pv, n > 1));
+                if (seat.bot && !alone)
+                    below = result;
+                else
+                    add(result);
+                bool active = (n > 1 || !alone) && phase == Phase::PlayerTurn &&
+                              turn_started_ && s == game_.active_seat() && i == game_.active();
+                if (active) label = "▸ " + label;
+                Spot sp = hand_spot(s, i, width, height);
+                const char* font = seat.bot  ? "Sans Bold 10"
+                                   : !alone  ? "Sans Bold 12"
+                                   : n > 2   ? "Sans Bold 11"
+                                             : "Sans Bold 13";
+                const double ly = sp.y - 14;
+                cached_region(snapshot, "player_label" + std::to_string(s) + "_" + std::to_string(i),
+                              label + (active ? "*" : "") + font, sp.cx - sp.width / 2, sp.y - 30,
+                              sp.width, 30, [&](const Ctx& cr) {
+                                  if (active)
+                                      draw_text(cr, label, font, sp.cx, ly, gold[0], gold[1],
+                                                gold[2]);
+                                  else if (seat.bot)
+                                      draw_text(cr, label, font, sp.cx, ly, 0.85, 0.85, 0.82);
+                                  else
+                                      draw_text(cr, label, font, sp.cx, ly, 1, 1, 1);
+                              });
+                if (!below.empty()) {
+                    const double by = sp.bottom(h.cards.size()) + 14;
+                    const Outcome o = h.outcome;
+                    cached_region(snapshot, "player_result" + std::to_string(s) + "_" + std::to_string(i),
+                                  below, sp.cx - sp.width / 2, by - 12, sp.width, 24,
+                                  [&](const Ctx& cr) {
+                                      if (o == Outcome::Win || o == Outcome::Blackjack)
+                                          draw_text(cr, below, font, sp.cx, by, 0.5, 0.85, 0.55);
+                                      else if (o == Outcome::Lose || o == Outcome::Bust)
+                                          draw_text(cr, below, font, sp.cx, by, 1, 0.55, 0.5);
+                                      else
+                                          draw_text(cr, below, font, sp.cx, by, 0.8, 0.8, 0.78);
+                                  });
+                }
+            }
         }
     }
 
@@ -259,10 +298,13 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
 
     // cards on top
     if (!dealer.empty()) {
-        size_t n = hands.size();
-        for (size_t i = 0; i < n; ++i)
-            draw_hand(snapshot, hands[i].cards, hand_anims_[i], hand_center(i, n, width),
-                      L.player_y, card_step(n), L.shoe_x, L.shoe_y, false);
+        const std::vector<Seat>& seats = game_.seats();
+        for (size_t s = 0; s < seats.size() && s < seat_anims_.size(); ++s)
+            for (size_t i = 0; i < seats[s].hands.size() && i < seat_anims_[s].size(); ++i) {
+                Spot sp = hand_spot(s, i, width, height);
+                draw_hand(snapshot, seats[s].hands[i].cards, seat_anims_[s][i], sp.cx, sp.y,
+                          sp.step, L.shoe_x, L.shoe_y, false, sp.scale, sp.step_y);
+            }
         draw_hand(snapshot, dealer, dealer_anim_, cx, L.dealer_y, 36, L.shoe_x, L.shoe_y, true);
     }
 

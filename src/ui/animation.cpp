@@ -23,12 +23,12 @@ double BlackjackWindow::now() { return g_get_monotonic_time() / 1e6; }
 // last call. Cards dealt back-to-back are staggered so they leave the shoe
 // one after another.
 void BlackjackWindow::animate_dealt() {
-    std::vector<int> dealt = game_.take_dealt();
-    for (int who : dealt) {
+    std::vector<Game::Dealt> dealt = game_.take_dealt();
+    for (const Game::Dealt& d : dealt) {
         double start = std::max(now(), next_slot_);
         next_slot_ = start + kStagger;
         anim_end_ = std::max(anim_end_, start + kFly);
-        (who == Game::kDealer ? dealer_anim_ : hand_anims_[who]).push_back({start});
+        (d.seat == Game::kDealer ? dealer_anim_ : seat_anims_[d.seat][d.hand]).push_back({start});
     }
     if (!dealt.empty()) ensure_ticking();
 }
@@ -81,7 +81,8 @@ bool BlackjackWindow::on_tick(const Glib::RefPtr<Gdk::FrameClock>&) {
                 audio_.play(Sfx::Card);
             }
     };
-    for (std::vector<CardAnim>& anims : hand_anims_) sound_cards(anims);
+    for (std::vector<HandAnims>& seat : seat_anims_)
+        for (HandAnims& anims : seat) sound_cards(anims);
     sound_cards(dealer_anim_);
     count_landed_cards(t);
     if (!flip_sounded_ && t >= flip_start_) {
