@@ -8,14 +8,14 @@
 #include <sigc++/functors/mem_fun.h>
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <string>
 #include <vector>
 
-#include "model/card.h"
+#include "model/game.h"
+#include "model/strategy.h"
 #include "ui/draw_helpers.h"
-#include "ui/strategy.h"
+#include "ui/strategy_style.h"
 
 // ---------------------------------------------------------------- strategy chart
 
@@ -72,86 +72,23 @@ void BlackjackWindow::show_chart(bool show) {
 void BlackjackWindow::draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height) {
     using namespace strategy;
     const SurrenderRule rule = game_.next_surrender_rule();
-
-    // Build the three tables for the current surrender rule.
-    struct ChartRow {
-        std::string label;
-        std::array<std::string, 10> m;
-        int lo = 0, hi = 0;  // hard totals covered by this row
-    };
-    auto from = [](const Row& r, int lo = 0, int hi = 0, const char* label = nullptr) {
-        ChartRow c{label ? label : r.label, {}, lo, hi};
-        for (int i = 0; i < 10; ++i) c.m[i] = r.moves[i];
-        return c;
-    };
-    std::vector<ChartRow> hard, soft, pairs;
-    if (rule == SurrenderRule::Early) {  // 17 and 18+ play differently vs A
-        hard.push_back(from(kHard[0], 18, 21, "18+"));
-        hard.push_back(from(kHard[0], 17, 17, "17"));
-    } else {
-        hard.push_back(from(kHard[0], 17, 21));
-    }
-    for (int i = 1; i <= 8; ++i) hard.push_back(from(kHard[i], 17 - i, 17 - i));  // 16 … 9
-    if (rule == SurrenderRule::Early) {  // 5–7 surrender vs A, 8 doesn't
-        hard.push_back(from(kHard[9], 8, 8, "8"));
-        hard.push_back(from(kHard[9], 4, 7, "5–7"));
-    } else {
-        hard.push_back(from(kHard[9], 4, 8));
-    }
-    for (const Row& r : kSoft) soft.push_back(from(r));
-    for (const Row& r : kPairs) pairs.push_back(from(r));
-
-    auto hard_row = [&](int total) -> ChartRow& {
-        for (ChartRow& r : hard)
-            if (total >= r.lo && total <= r.hi) return r;
-        return hard.back();
-    };
-    const int c9 = 7, c10 = 8, cA = 9;  // dealer upcard columns
-    // Rh: surrender, else hit · Rs: surrender, else stand · Rp: surrender, else split
-    if (rule != SurrenderRule::Off) {  // late surrender (6 decks, S17)
-        hard_row(16).m[c9] = hard_row(16).m[c10] = hard_row(16).m[cA] = "Rh";
-        hard_row(15).m[c10] = "Rh";
-    }
-    if (rule == SurrenderRule::Early) {  // early surrender adds plays vs 10 and A
-        for (int t : {14, 15, 16}) hard_row(t).m[c10] = "Rh";
-        for (int t : {5, 12, 13, 14, 15, 16}) hard_row(t).m[cA] = "Rh";
-        hard_row(17).m[cA] = "Rs";
-        // pairs rows: A,A 10s 9s 8s 7s 6s 5s 4s 3s 2s
-        pairs[3].m[c10] = pairs[3].m[cA] = "Rp";  // 8,8
-        pairs[4].m[c10] = pairs[4].m[cA] = "Rh";  // 7,7
-        pairs[5].m[cA] = "Rh";                    // 6,6
-        pairs[8].m[cA] = "Rh";                    // 3,3
-    }
+    const Chart ch = chart(rule);
 
     // Which cell matches the hand being played right now (if any)?
-    const std::vector<ChartRow>* mark_table = nullptr;
-    int mark_row = -1, mark_col = -1;
-    const Hand& dealer = game_.dealer();
+    Cell mark;
     if (game_.phase() == Phase::PlayerTurn && game_.active() < game_.hands().size() &&
-        dealer.size() >= 1) {
-        const Hand& h = game_.hands()[game_.active()].cards;
-        mark_col = dealer[0].rank == 1 ? 9 : std::min(dealer[0].rank, 10) - 2;
-        HandValue v = evaluate(h);
-        if (h.size() == 2 && std::min(h[0].rank, 10) == std::min(h[1].rank, 10)) {
-            mark_table = &pairs;
-            mark_row = h[0].rank == 1 ? 0 : 11 - std::min(h[0].rank, 10);
-        } else if (v.soft && v.total >= 13 && v.total <= 20) {
-            mark_table = &soft;
-            mark_row = 20 - v.total;
-        } else if (v.total <= 21) {
-            mark_table = &hard;
-            for (size_t i = 0; i < hard.size(); ++i)
-                if (v.total >= hard[i].lo && v.total <= hard[i].hi) mark_row = static_cast<int>(i);
-        }
-    }
+        !game_.dealer().empty())
+        mark = locate(ch, game_.hands()[game_.active()].cards, game_.dealer()[0]);
 
     struct Table {
         const char* title;
         const std::vector<ChartRow>* rows;
+        Cell::Table which;
     };
-    const Table tables[] = {{"Hard totals", &hard}, {"Soft totals", &soft}, {"Pairs", &pairs}};
-    const char* ups[] = {"2", "3", "4", "5", "6", "7", "8", "9", "10", "A"};
-    const double max_rows = static_cast<double>(hard.size());
+    const Table tables[] = {{"Hard totals", &ch.hard, Cell::Table::Hard},
+                            {"Soft totals", &ch.soft, Cell::Table::Soft},
+                            {"Pairs", &ch.pairs, Cell::Table::Pairs}};
+    const double max_rows = static_cast<double>(ch.hard.size());
     // vertical space in cell units: titles + rows + legend line(s) + note
     const double units = max_rows + (rule == SurrenderRule::Early ? 6.6 : 5.5);
 
@@ -175,18 +112,18 @@ void BlackjackWindow::draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int wi
         // dealer upcard header
         double hy = y0 + cell * 1.6;
         draw_text(cr, "Dealer", small.c_str(), tx + lw / 2, hy, 0.75, 0.72, 0.65);
-        for (int c = 0; c < 10; ++c)
-            draw_text(cr, ups[c], font.c_str(), tx + lw + (c + 0.5) * cell, hy, 0.95, 0.93, 0.88);
+        for (int c = 0; c < kColumns; ++c)
+            draw_text(cr, kUpcards[c], font.c_str(), tx + lw + (c + 0.5) * cell, hy, 0.95, 0.93, 0.88);
         // rows
         const auto& rows = *T.rows;
         for (size_t r = 0; r < rows.size(); ++r) {
             double ry = y0 + cell * (2.2 + r);
-            bool row_marked = T.rows == mark_table && static_cast<int>(r) == mark_row;
+            bool row_marked = T.which == mark.table && static_cast<int>(r) == mark.row;
             draw_text(cr, rows[r].label, font.c_str(), tx + lw / 2, ry + cell / 2,
                       row_marked ? 0.98 : 0.95, row_marked ? 0.84 : 0.93,
                       row_marked ? 0.42 : 0.88);
-            for (int c = 0; c < 10; ++c) {
-                const std::string& m = rows[r].m[c];
+            for (int c = 0; c < kColumns; ++c) {
+                const std::string& m = rows[r].moves[c];
                 Style st = style(m);
                 double cx = tx + lw + c * cell;
                 rounded_rect(cr, cx + 1, ry + 1, cell - 2, cell - 2, cell * 0.12);
@@ -197,8 +134,8 @@ void BlackjackWindow::draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int wi
             }
         }
         // outline the current hand's cell
-        if (T.rows == mark_table && mark_row >= 0 && mark_col >= 0) {
-            double cx = tx + lw + mark_col * cell, ry = y0 + cell * (2.2 + mark_row);
+        if (T.which == mark.table) {
+            double cx = tx + lw + mark.col * cell, ry = y0 + cell * (2.2 + mark.row);
             rounded_rect(cr, cx - 1.5, ry - 1.5, cell + 3, cell + 3, cell * 0.18);
             cr->set_source_rgb(1, 1, 1);
             cr->set_line_width(3);
@@ -260,7 +197,7 @@ void BlackjackWindow::draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int wi
         }
         ly += cell * 1.1;
     }
-    if (mark_table)
+    if (mark.table != Cell::Table::None)
         draw_text(cr, "White outline = your current hand", small.c_str(), width / 2.0, ly,
                   0.75, 0.72, 0.65);
 }
