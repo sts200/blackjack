@@ -63,6 +63,10 @@ void BlackjackWindow::deal() {
 
     bool shuffled = game_.shoe().needs_shuffle();
     Next next = game_.deal();
+    if (shuffled) {  // a fresh shoe starts a fresh count
+        counter_.reset();
+        update_count_labels();
+    }
     audio_.play(shuffled ? Sfx::Shuffle : Sfx::Chip);
     next_slot_ = now() + (shuffled ? 1.0 : 0.12);  // let the chips land first
 

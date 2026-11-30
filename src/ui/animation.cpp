@@ -83,6 +83,7 @@ bool BlackjackWindow::on_tick(const Glib::RefPtr<Gdk::FrameClock>&) {
     };
     for (std::vector<CardAnim>& anims : hand_anims_) sound_cards(anims);
     sound_cards(dealer_anim_);
+    count_landed_cards(t);
     if (!flip_sounded_ && t >= flip_start_) {
         flip_sounded_ = true;
         audio_.play(Sfx::Flip);

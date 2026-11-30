@@ -44,6 +44,7 @@ BlackjackWindow::BlackjackWindow() {
     overlay_.add_overlay(options_btn_);
     overlay_.add_overlay(chart_btn_);
     build_decision_log();
+    build_count_section();
     main_.append(overlay_);
     main_.append(log_panel_);
     root_.append(main_);
@@ -106,6 +107,9 @@ bool BlackjackWindow::on_key(guint keyval, guint, Gdk::ModifierType) {
             return true;
         case GDK_KEY_Down: case GDK_KEY_minus:
             if (betting_open() && game_.bet() > 0) change_bet(-Game::kMinBet);
+            return true;
+        case GDK_KEY_c: case GDK_KEY_C:
+            count_switch_.set_active(!count_switch_.get_active());  // handler shows/hides
             return true;
         case GDK_KEY_m: case GDK_KEY_M:
             sound_check_.set_active(audio_.muted());  // toggles; handler applies it

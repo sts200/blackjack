@@ -12,6 +12,7 @@ A desktop blackjack game for Linux, written in C++17 with GTK4 (gtkmm) and SDL3.
 - Sound effects synthesised at start-up (no audio files)
 - Basic strategy chart that highlights the play for your current hand
 - Decision log beside the table: every move you make, the basic strategy move, and your match rate
+- Hi-Lo card count (running count, true count, decks left) beside the table, hidden until you switch it on
 - Cards and decks left shown under the shoe
 - Full keyboard control, including typed bets
 
@@ -63,6 +64,7 @@ The game is played with the keyboard:
 | Up / + | Raise the bet by $10 |
 | Down / − | Lower the bet by $10 (down to no bet) |
 | / | Type a bet amount, then Enter to place it or Esc to cancel |
+| C | Show or hide the card count |
 | M | Mute or unmute sound |
 
 The two round buttons in the bottom-right corner open the **basic strategy chart** and the **options menu** (sound, surrender rule, reset balance, quit). Esc closes either one.

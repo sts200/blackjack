@@ -33,6 +33,7 @@
 
 #include "audio/audio.h"
 #include "model/card.h"
+#include "model/count.h"
 #include "model/game.h"
 #include "model/strategy.h"
 #include "ui/card_layer.h"
@@ -77,6 +78,7 @@ private:
     struct CardAnim {
         double start;          // when the card leaves the shoe (seconds, monotonic clock)
         bool sounded = false;  // its "deal" sound has been played
+        bool counted = false;  // it has been seen face up and added to the card count
         // When hands are re-arranged (a split), a card glides from (fx, fy)
         // to its new spot starting at move_start.
         double move_start = -1;
@@ -112,6 +114,8 @@ private:
         const std::function<void(const Cairo::RefPtr<Cairo::Context>&)>& paint);
     int texture_scale_ = 0;
     Hand visible(const Hand& hand, const std::vector<CardAnim>& anims, bool is_dealer) const;
+    // Card i has landed face up (the hole card once it's half flipped).
+    bool face_up(const std::vector<CardAnim>& anims, size_t i, bool is_dealer, double t) const;
     void draw_card(const Cairo::RefPtr<Cairo::Context>& cr, const Card& c, double x, double y);
     void draw_card_back(const Cairo::RefPtr<Cairo::Context>& cr, double x, double y);
     void draw_court(const Cairo::RefPtr<Cairo::Context>& cr, const Card& c, double x, double y);
@@ -232,6 +236,18 @@ private:
     void build_decision_log();
     void record_decision(strategy::Action taken);  // call before the move is made
     void update_log_summary();
+    // Card count (Hi-Lo), a section at the top of the side panel. Cards are
+    // counted as the player gets to see them; the numbers show only when
+    // switched on (C).
+    Counter counter_;
+    Gtk::Box count_box_{Gtk::Orientation::VERTICAL, 6};
+    Gtk::Label count_title_{"Card count"};
+    Gtk::Switch count_switch_;
+    Gtk::Grid count_grid_;
+    Gtk::Label running_value_, true_value_, decks_value_;
+    void build_count_section();
+    void count_landed_cards(double t);
+    void update_count_labels();
     void build_options_menu();
     void show_options(bool show);
     void reset_balance();

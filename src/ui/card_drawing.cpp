@@ -225,10 +225,14 @@ Hand BlackjackWindow::visible(const Hand& hand, const std::vector<CardAnim>& ani
                               bool is_dealer) const {
     const double t = now();
     Hand out;
-    for (size_t i = 0; i < hand.size() && i < anims.size(); ++i) {
-        if (t < anims[i].start + kFly) continue;
-        if (is_dealer && i == 1 && !(hole_revealed_ && t >= flip_start_ + kFlip / 2)) continue;
-        out.push_back(hand[i]);
-    }
+    for (size_t i = 0; i < hand.size() && i < anims.size(); ++i)
+        if (face_up(anims, i, is_dealer, t)) out.push_back(hand[i]);
     return out;
+}
+
+bool BlackjackWindow::face_up(const std::vector<CardAnim>& anims, size_t i, bool is_dealer,
+                              double t) const {
+    if (t < anims[i].start + kFly) return false;
+    if (is_dealer && i == 1) return hole_revealed_ && t >= flip_start_ + kFlip / 2;
+    return true;
 }
