@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "model/card.h"
+#include "model/game.h"
 #include "ui/draw_helpers.h"
 #include "ui/table_layout.h"
 
@@ -27,6 +28,20 @@ static Glib::ustring describe(const Hand& hand, bool after_split = false) {
     if (is_blackjack(hand) && !after_split) return "Blackjack";
     if (v.soft && v.total < 21) return "Soft " + std::to_string(v.total);
     return std::to_string(v.total);
+}
+
+// Shown after a hand's total once the round is settled.
+static const char* outcome_label(Outcome o) {
+    switch (o) {
+        case Outcome::Win: return "WIN";
+        case Outcome::Lose: return "LOSE";
+        case Outcome::Push: return "PUSH";
+        case Outcome::Bust: return "BUST";
+        case Outcome::Blackjack: return "BLACKJACK";
+        case Outcome::Surrender: return "SURRENDER";
+        case Outcome::Pending: break;
+    }
+    return "";
 }
 
 void BlackjackWindow::draw_bet_spot(const Cairo::RefPtr<Cairo::Context>& cr, double cx, double cy,
@@ -149,17 +164,18 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
     snapshot->append_texture(background_texture(width, height),
                              Gdk::Graphene::Rect(0, 0, width, height));
 
-    int on_table = static_cast<int>(dealer_.size());
-    for (const PlayerHand& h : hands_) on_table += static_cast<int>(h.cards.size());
-    int used = std::max(0, shoe_.capacity() - shoe_.remaining() - on_table);
+    int on_table = static_cast<int>(game_.dealer().size());
+    for (const PlayerHand& h : game_.hands()) on_table += static_cast<int>(h.cards.size());
+    int used = std::max(0, game_.shoe().capacity() - game_.shoe().remaining() - on_table);
     cached_region(snapshot, "discard", std::to_string((used + 5) / 6), 0, 0, 200, 190,
                   [&](const Ctx& cr) { draw_discard(cr, 46, 16); });
-    cached_region(snapshot, "shoe", std::to_string(shoe_.remaining()), width - 200, 0, 200, 190,
+    cached_region(snapshot, "shoe", std::to_string(game_.shoe().remaining()), width - 200, 0, 200, 190,
                   [&](const Ctx& cr) { draw_shoe(cr, width - 170, 36); });
 
     // wager in the betting circle
-    int shown_bet =
-        (phase_ == Phase::PlayerTurn || phase_ == Phase::DealerTurn) ? total_wager() : bet_;
+    const Phase phase = game_.phase();
+    const bool in_round = phase == Phase::PlayerTurn || phase == Phase::DealerTurn;
+    int shown_bet = in_round ? game_.total_wager() : game_.bet();
     if (!fly_chips_.empty() && now() < payout_end_) shown_bet = -1;  // chips are in the air
     if (bet_editing_) shown_bet = bet_input_.empty() ? 0 : std::stoi(bet_input_);
     cached_region(snapshot, "bet",
@@ -170,13 +186,15 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
                   });
 
     // hand labels (only counting cards that have landed face up)
-    if (dealer_.empty()) {
+    const Hand& dealer = game_.dealer();
+    const std::vector<PlayerHand>& hands = game_.hands();
+    if (dealer.empty()) {
         cached_region(snapshot, "title", "", cx - 320, L.dealer_y + 20, 640, 80, [&](const Ctx& cr) {
             draw_text(cr, "♠ ♥ Blackjack ♣ ♦", "Serif Bold 40", cx, L.dealer_y + 60, gold[0],
                       gold[1], gold[2]);
         });
     } else {
-        Hand dv = visible(dealer_, dealer_anim_, true);
+        Hand dv = visible(dealer, dealer_anim_, true);
         Glib::ustring dl = dv.empty() ? Glib::ustring("Dealer") : "Dealer  ·  " + describe(dv);
         cached_region(snapshot, "dealer_label", dl, cx - 200, L.dealer_y - 30, 400, 30,
                       [&](const Ctx& cr) {
@@ -184,14 +202,14 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
                       });
 
         // one label per player hand; the hand being played is highlighted
-        size_t n = hands_.size();
+        size_t n = hands.size();
         for (size_t i = 0; i < n; ++i) {
-            const PlayerHand& h = hands_[i];
-            Hand pv = visible(h.cards, h.anims, false);
+            const PlayerHand& h = hands[i];
+            Hand pv = visible(h.cards, hand_anims_[i], false);
             Glib::ustring label = n == 1 ? std::string("You") : "Hand " + std::to_string(i + 1);
             if (!pv.empty()) label += "  ·  " + describe(pv, n > 1);
-            if (!h.result.empty()) label += "  ·  " + h.result;
-            bool active = n > 1 && phase_ == Phase::PlayerTurn && i == active_;
+            if (h.outcome != Outcome::Pending) label += std::string("  ·  ") + outcome_label(h.outcome);
+            bool active = n > 1 && phase == Phase::PlayerTurn && i == game_.active();
             if (active) label = "▸ " + label;
             double hc = hand_center(i, n, width);
             double lw = n == 1 ? 400 : std::min(400.0, (width - 120.0) / n);
@@ -224,8 +242,7 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
 
     // player's bankroll, sitting on the rail/floor at bottom-left. Between
     // rounds the next bet already sits on the table, so it's left out of the
-    // shown balance (during a round balance_ has it taken off already).
-    bool in_round = phase_ == Phase::PlayerTurn || phase_ == Phase::DealerTurn;
+    // shown balance (during a round the balance has it taken off already).
     int on_circle = in_round ? 0 : std::max(0, shown_bet);
     const int balance_shown = std::max(0, shown_balance() - on_circle);
     cached_region(snapshot, "balance", std::to_string(balance_shown), 0, height - 85, 280, 85,
@@ -241,12 +258,12 @@ void BlackjackWindow::draw_layer(const Glib::RefPtr<Gtk::Snapshot>& snapshot, in
 
 
     // cards on top
-    if (!dealer_.empty()) {
-        size_t n = hands_.size();
+    if (!dealer.empty()) {
+        size_t n = hands.size();
         for (size_t i = 0; i < n; ++i)
-            draw_hand(snapshot, hands_[i].cards, hands_[i].anims, hand_center(i, n, width),
+            draw_hand(snapshot, hands[i].cards, hand_anims_[i], hand_center(i, n, width),
                       L.player_y, card_step(n), L.shoe_x, L.shoe_y, false);
-        draw_hand(snapshot, dealer_, dealer_anim_, cx, L.dealer_y, 36, L.shoe_x, L.shoe_y, true);
+        draw_hand(snapshot, dealer, dealer_anim_, cx, L.dealer_y, 36, L.shoe_x, L.shoe_y, true);
     }
 
     draw_flying_chips(snapshot, width, height);

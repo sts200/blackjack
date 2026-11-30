@@ -13,21 +13,24 @@
 #include <vector>
 
 #include "audio/audio.h"
-#include "model/card.h"
+#include "model/game.h"
 
 // ---------------------------------------------------------------- animation timing
 
 double BlackjackWindow::now() { return g_get_monotonic_time() / 1e6; }
 
-// Queue a card to fly from the shoe into `hand`. Cards dealt back-to-back are
-// staggered so they leave the shoe one after another.
-void BlackjackWindow::deal_to(Hand& hand, std::vector<CardAnim>& anims) {
-    double start = std::max(now(), next_slot_);
-    next_slot_ = start + kStagger;
-    anim_end_ = std::max(anim_end_, start + kFly);
-    hand.push_back(shoe_.draw());
-    anims.push_back({start});
-    ensure_ticking();
+// Queue a flight from the shoe for every card the game has dealt since the
+// last call. Cards dealt back-to-back are staggered so they leave the shoe
+// one after another.
+void BlackjackWindow::animate_dealt() {
+    std::vector<int> dealt = game_.take_dealt();
+    for (int who : dealt) {
+        double start = std::max(now(), next_slot_);
+        next_slot_ = start + kStagger;
+        anim_end_ = std::max(anim_end_, start + kFly);
+        (who == Game::kDealer ? dealer_anim_ : hand_anims_[who]).push_back({start});
+    }
+    if (!dealt.empty()) ensure_ticking();
 }
 
 void BlackjackWindow::reveal_hole() {
@@ -52,6 +55,16 @@ void BlackjackWindow::after_anims(std::function<void()> fn) {
                                         static_cast<int>(delay * 1000));
 }
 
+// Run `fn` now if nothing is moving, else once every queued animation has finished.
+void BlackjackWindow::when_landed(std::function<void()> fn) {
+    if (now() < anim_end_) {
+        after_anims(std::move(fn));
+        return;
+    }
+    fn();
+    redraw();
+}
+
 void BlackjackWindow::ensure_ticking() {
     if (tick_id_ == 0)
         tick_id_ = table_.add_tick_callback(sigc::mem_fun(*this, &BlackjackWindow::on_tick));
@@ -68,7 +81,7 @@ bool BlackjackWindow::on_tick(const Glib::RefPtr<Gdk::FrameClock>&) {
                 audio_.play(Sfx::Card);
             }
     };
-    for (PlayerHand& h : hands_) sound_cards(h.anims);
+    for (std::vector<CardAnim>& anims : hand_anims_) sound_cards(anims);
     sound_cards(dealer_anim_);
     if (!flip_sounded_ && t >= flip_start_) {
         flip_sounded_ = true;

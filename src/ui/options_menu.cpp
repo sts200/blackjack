@@ -105,9 +105,9 @@ void BlackjackWindow::build_options_menu() {
         surrender_drop_.set_selected(1);  // Late
         surrender_drop_.property_selected().signal_changed().connect([this, sub] {
             guint i = surrender_drop_.get_selected();
-            surrender_rule_next_ = i == 0 ? SurrenderRule::Off
-                                 : i == 2 ? SurrenderRule::Early
-                                          : SurrenderRule::Late;
+            game_.set_surrender_rule(i == 0   ? SurrenderRule::Off
+                                     : i == 2 ? SurrenderRule::Early
+                                              : SurrenderRule::Late);
             sub->set_text(i == 0   ? "Not allowed  ·  from the next hand"
                           : i == 2 ? "Early: before the dealer checks for blackjack  ·  R"
                                    : "Late: after the dealer checks for blackjack  ·  R");
@@ -156,9 +156,8 @@ void BlackjackWindow::show_options(bool show) {
 }
 
 void BlackjackWindow::reset_balance() {
-    if (busy_ || !(phase_ == Phase::Betting || phase_ == Phase::RoundOver)) return;
-    balance_ = kStartBalance;
-    bet_ = 0;  // the bet comes off the table too; place a new one to deal
+    if (!betting_open()) return;
+    game_.reset_balance();  // the bet comes off the table too; place a new one to deal
     fly_chips_.clear();
     message_ = "Balance reset to $1000";
     audio_.play(Sfx::Chip);

@@ -31,8 +31,8 @@ BlackjackWindow::BlackjackWindow() {
     }
     deal_btn_.add_css_class("suggested-action");
 
-    bet_down_.signal_clicked().connect([this] { change_bet(-kMinBet); });
-    bet_up_.signal_clicked().connect([this] { change_bet(kMinBet); });
+    bet_down_.signal_clicked().connect([this] { change_bet(-Game::kMinBet); });
+    bet_up_.signal_clicked().connect([this] { change_bet(Game::kMinBet); });
     deal_btn_.signal_clicked().connect(sigc::mem_fun(*this, &BlackjackWindow::deal));
     hit_btn_.signal_clicked().connect(sigc::mem_fun(*this, &BlackjackWindow::hit));
     stand_btn_.signal_clicked().connect(sigc::mem_fun(*this, &BlackjackWindow::stand));
@@ -105,8 +105,8 @@ bool BlackjackWindow::on_key(guint keyval, guint, Gdk::ModifierType) {
         case GDK_KEY_Escape:  // stands during a hand; takes the bet back between rounds
             if (stand_btn_.get_sensitive())
                 stand();
-            else if (betting_open() && bet_ > 0) {
-                bet_ = 0;
+            else if (betting_open() && game_.bet() > 0) {
+                game_.clear_bet();
                 audio_.play(Sfx::Chip);
                 update_controls();
                 redraw();
@@ -117,9 +117,9 @@ bool BlackjackWindow::on_key(guint keyval, guint, Gdk::ModifierType) {
         case GDK_KEY_r: case GDK_KEY_R: if (surrender_btn_.get_sensitive()) surrender(); return true;
         case GDK_KEY_space: if (deal_btn_.get_sensitive()) deal(); return true;
         case GDK_KEY_Up: case GDK_KEY_plus: case GDK_KEY_equal:
-            if (bet_up_.get_sensitive()) { change_bet(kMinBet); } return true;
+            if (bet_up_.get_sensitive()) { change_bet(Game::kMinBet); } return true;
         case GDK_KEY_Down: case GDK_KEY_minus:
-            if (bet_down_.get_sensitive()) { change_bet(-kMinBet); } return true;
+            if (bet_down_.get_sensitive()) { change_bet(-Game::kMinBet); } return true;
         case GDK_KEY_m: case GDK_KEY_M:
             sound_check_.set_active(audio_.muted());  // toggles; handler applies it
             return true;

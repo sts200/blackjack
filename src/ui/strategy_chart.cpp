@@ -55,9 +55,10 @@ void BlackjackWindow::build_chart_panel() {
 
 void BlackjackWindow::show_chart(bool show) {
     if (show) options_panel_.set_visible(false);
-    const char* surr = surrender_rule_next_ == SurrenderRule::Off     ? "no surrender"
-                       : surrender_rule_next_ == SurrenderRule::Early ? "early surrender"
-                                                                      : "late surrender";
+    const SurrenderRule rule = game_.next_surrender_rule();
+    const char* surr = rule == SurrenderRule::Off     ? "no surrender"
+                       : rule == SurrenderRule::Early ? "early surrender"
+                                                      : "late surrender";
     chart_rules_.set_text(std::string("6 decks · dealer stands on soft 17 · double after split · ") +
                           surr);
     chart_panel_.set_visible(show);
@@ -70,7 +71,7 @@ void BlackjackWindow::show_chart(bool show) {
 
 void BlackjackWindow::draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height) {
     using namespace strategy;
-    const SurrenderRule rule = surrender_rule_next_;
+    const SurrenderRule rule = game_.next_surrender_rule();
 
     // Build the three tables for the current surrender rule.
     struct ChartRow {
@@ -125,9 +126,11 @@ void BlackjackWindow::draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int wi
     // Which cell matches the hand being played right now (if any)?
     const std::vector<ChartRow>* mark_table = nullptr;
     int mark_row = -1, mark_col = -1;
-    if (phase_ == Phase::PlayerTurn && active_ < hands_.size() && dealer_.size() >= 1) {
-        const Hand& h = hands_[active_].cards;
-        mark_col = dealer_[0].rank == 1 ? 9 : std::min(dealer_[0].rank, 10) - 2;
+    const Hand& dealer = game_.dealer();
+    if (game_.phase() == Phase::PlayerTurn && game_.active() < game_.hands().size() &&
+        dealer.size() >= 1) {
+        const Hand& h = game_.hands()[game_.active()].cards;
+        mark_col = dealer[0].rank == 1 ? 9 : std::min(dealer[0].rank, 10) - 2;
         HandValue v = evaluate(h);
         if (h.size() == 2 && std::min(h[0].rank, 10) == std::min(h[1].rank, 10)) {
             mark_table = &pairs;

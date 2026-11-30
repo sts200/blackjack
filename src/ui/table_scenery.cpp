@@ -264,7 +264,7 @@ void BlackjackWindow::draw_rail(const Cairo::RefPtr<Cairo::Context>& cr, int wid
 
 // Card shoe on the dealer's left; its stack shrinks as cards are dealt.
 void BlackjackWindow::draw_shoe(const Cairo::RefPtr<Cairo::Context>& cr, double x, double y) {
-    double fill = shoe_.remaining() / static_cast<double>(shoe_.capacity());
+    double fill = game_.shoe().remaining() / static_cast<double>(game_.shoe().capacity());
     cr->save();
     cr->translate(x, y);
     cr->rotate(-0.18);
@@ -313,18 +313,19 @@ void BlackjackWindow::draw_shoe(const Cairo::RefPtr<Cairo::Context>& cr, double 
     rounded_rect(cr, cx - 60, cy - 20, 120, 40, 12);
     cr->set_source_rgba(0, 0, 0, 0.45);
     cr->fill();
-    std::string count = std::to_string(shoe_.remaining()) + " / " + std::to_string(shoe_.capacity());
+    const Shoe& shoe = game_.shoe();
+    std::string count = std::to_string(shoe.remaining()) + " / " + std::to_string(shoe.capacity());
     draw_text(cr, count, "Sans Bold 11", cx, cy - 8, 0.95, 0.9, 0.8);
     char decks[32];
-    std::snprintf(decks, sizeof decks, "%.2f decks", shoe_.remaining() / 52.0);
+    std::snprintf(decks, sizeof decks, "%.2f decks", game_.shoe().remaining() / 52.0);
     draw_text(cr, decks, "Sans 10", cx, cy + 9, 0.8, 0.75, 0.65);
 }
 
 // Discard holder on the dealer's right; grows as cards are used.
 void BlackjackWindow::draw_discard(const Cairo::RefPtr<Cairo::Context>& cr, double x, double y) {
-    int on_table = static_cast<int>(dealer_.size());
-    for (const PlayerHand& h : hands_) on_table += static_cast<int>(h.cards.size());
-    int used = std::max(0, shoe_.capacity() - shoe_.remaining() - on_table);
+    int on_table = static_cast<int>(game_.dealer().size());
+    for (const PlayerHand& h : game_.hands()) on_table += static_cast<int>(h.cards.size());
+    int used = std::max(0, game_.shoe().capacity() - game_.shoe().remaining() - on_table);
     int layers = std::min(28, (used + 5) / 6);
 
     cr->save();

@@ -89,7 +89,7 @@ int BlackjackWindow::shown_balance() const {
     int pending = 0;
     for (const FlyChip& c : fly_chips_)
         if (c.t2 >= 0 && t < c.t2 + kChipFly) pending += c.value;
-    return balance_ - pending;
+    return game_.balance() - pending;
 }
 
 Glib::RefPtr<Gdk::Texture> BlackjackWindow::chip_texture(int denom) {

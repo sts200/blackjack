@@ -21,6 +21,9 @@ public:
 
     void refill();
 
+    // Make `cards` the next ones drawn, in order (cards[0] first). For tests.
+    void put_on_top(const std::vector<Card>& cards);
+
 private:
     int decks_;
     std::mt19937 rng_;

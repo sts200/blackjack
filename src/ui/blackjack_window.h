@@ -31,22 +31,22 @@
 
 #include "audio/audio.h"
 #include "model/card.h"
-#include "model/shoe.h"
+#include "model/game.h"
 #include "ui/card_layer.h"
-
-enum class Phase { Betting, PlayerTurn, DealerTurn, RoundOver };
 
 class BlackjackWindow : public Gtk::Window {
 public:
     BlackjackWindow();
 
 private:
-    static constexpr int kStartBalance = 1000;
-    static constexpr int kMinBet = 10;
     static constexpr double kCardW = 96;
     static constexpr double kCardH = 136;
 
-    // game actions
+    // The rules and the round's state live in Game; the window animates
+    // what it does and paces the round.
+    Game game_;
+
+    // player actions
     void change_bet(int delta);
     void deal();
     void hit();
@@ -54,20 +54,12 @@ private:
     void double_down();
     void split();
     void surrender();
-    bool can_surrender() const;
-    bool resolve_peek();  // early surrender: dealer checks for blackjack after you act
+    bool can_act() const;  // the player's turn, and no cards are moving
 
-    // Surrender rule. Changes in Options take effect at the next deal.
-    enum class SurrenderRule { Off, Late, Early };
-    SurrenderRule surrender_rule_ = SurrenderRule::Late;
-    SurrenderRule surrender_rule_next_ = SurrenderRule::Late;
-    bool peek_pending_ = false;  // dealer hasn't checked for blackjack yet
-    void finish_hand();
+    // pacing the round
+    void play(Next next);  // carry on with `next` once the cards in the air have landed
     void await_player();
-    void after_player_card();
-    bool can_split() const;
-    bool can_double() const;
-    int total_wager() const;
+    void next_hand();
     void start_dealer_turn();
     void dealer_step();
     void settle();
@@ -86,16 +78,7 @@ private:
         double move_start = -1;
         double fx = 0, fy = 0;
     };
-    struct PlayerHand {
-        Hand cards;
-        std::vector<CardAnim> anims;
-        int bet = 0;
-        bool doubled = false;
-        bool split_aces = false;  // split aces get one card and can't be re-split
-        bool surrendered = false;
-        Glib::ustring result;     // WIN / LOSE / PUSH / BUST / BLACKJACK after settling
-    };
-    static constexpr size_t kMaxHands = 4;
+    std::vector<std::vector<CardAnim>> hand_anims_;  // one per player hand, one per card
     static constexpr double kSlide = 0.28;  // seconds for cards to glide on a split
     double hand_center(size_t i, size_t n, int width) const;
     static double card_step(size_t n_hands);
@@ -180,13 +163,6 @@ private:
 
     bool on_key(guint keyval, guint keycode, Gdk::ModifierType state);
 
-    Shoe shoe_{6};
-    std::vector<PlayerHand> hands_;  // more than one after splitting
-    size_t active_ = 0;              // hand currently being played
-    Hand dealer_;
-    Phase phase_ = Phase::Betting;
-    int balance_ = kStartBalance;
-    int bet_ = 50;          // bet chosen for the next round
     Glib::ustring message_;  // banner text; empty = no banner
     bool hole_revealed_ = false;
 
@@ -195,7 +171,8 @@ private:
     static constexpr double kStagger = 0.17;  // gap between consecutive cards
     static constexpr double kFlip = 0.24;     // hole-card flip duration
     static double now();
-    void deal_to(Hand& hand, std::vector<CardAnim>& anims);
+    void animate_dealt();  // send the cards the game just dealt flying from the shoe
+    void when_landed(std::function<void()> fn);
     void reveal_hole();
     void after_anims(std::function<void()> fn);
     bool betting_open() const;

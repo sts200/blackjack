@@ -29,3 +29,8 @@ void Shoe::refill() {
         cards_.push_back({r, s});
   std::shuffle(cards_.begin(), cards_.end(), rng_);
 }
+
+void Shoe::put_on_top(const std::vector<Card> &cards) {
+  // draw() takes from the back
+  cards_.insert(cards_.end(), cards.rbegin(), cards.rend());
+}

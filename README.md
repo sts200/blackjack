@@ -71,9 +71,9 @@ The two round buttons in the bottom-right corner open the **basic strategy chart
 ```
 src/
   main.cpp        entry point
-  model/          cards, hand values and the shoe (no GUI code)
+  model/          the rules: cards, hand values, the shoe and the game itself (no GUI code)
   audio/          SDL3 sound effects
-  ui/             the window, table drawing, game flow and menus
+  ui/             the window, table drawing, animation and menus
 tests/            GoogleTest unit tests, mirroring src/
 ```
 

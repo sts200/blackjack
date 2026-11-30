@@ -36,9 +36,7 @@ bool BlackjackWindow::handle_bet_entry_key(guint keyval) {
 void BlackjackWindow::commit_bet_input() {
     bet_editing_ = false;
     if (!bet_input_.empty()) {
-        long v = std::stol(bet_input_);
-        int max_bet = std::max(kMinBet, balance_);
-        bet_ = static_cast<int>(std::clamp<long>(v, kMinBet, max_bet));
+        game_.set_bet(std::stol(bet_input_));
         audio_.play(Sfx::Chip);
     }
     bet_input_.clear();
