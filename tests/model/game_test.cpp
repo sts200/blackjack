@@ -119,7 +119,7 @@ TEST(GameDeal, DealerBlackjackEndsRoundAtOnce) {
     EXPECT_EQ(g.balance(), 950);
 }
 
-TEST(GameDeal, OutOfChipsRestartsWithStartBalance) {
+TEST(GameDeal, OutOfChipsNeedsAResetAndANewBet) {
     Game g;
     g.set_bet(1000);
     stack(g, {10, 10, 6, 10, 10});  // 16 vs 20, hit and bust
@@ -127,10 +127,19 @@ TEST(GameDeal, OutOfChipsRestartsWithStartBalance) {
     finish(g, g.hit());
     EXPECT_EQ(g.balance(), 0);
     EXPECT_TRUE(g.out_of_chips());
+    EXPECT_FALSE(g.can_deal());
+    g.deal();  // ignored
+    EXPECT_EQ(g.phase(), Phase::RoundOver);
+
+    g.reset_balance();
+    EXPECT_EQ(g.balance(), Game::kStartBalance);
+    EXPECT_EQ(g.bet(), 0);
+    EXPECT_FALSE(g.can_deal());  // waits for a bet
+    g.set_bet(30);
     EXPECT_TRUE(g.can_deal());
     stack(g, {10, 7, 8, 10});
     g.deal();
-    EXPECT_EQ(g.balance(), Game::kStartBalance - Game::kDefaultBet);
+    EXPECT_EQ(g.balance(), Game::kStartBalance - 30);
 }
 
 // ---------------------------------------------------------------- player moves

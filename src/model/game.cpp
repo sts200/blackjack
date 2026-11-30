@@ -32,7 +32,7 @@ void Game::reset_balance() {
     bet_ = 0;
 }
 
-bool Game::can_deal() const { return betting() && (bet_ >= kMinBet || out_of_chips()); }
+bool Game::can_deal() const { return betting() && bet_ >= kMinBet && bet_ <= balance_; }
 
 // ---------------------------------------------------------------- a round
 
@@ -45,11 +45,6 @@ std::vector<int> Game::take_dealt() { return std::exchange(dealt_, {}); }
 
 Next Game::deal() {
     if (!can_deal()) return next_;
-    if (out_of_chips()) {  // start over
-        balance_ = kStartBalance;
-        bet_ = kDefaultBet;
-    }
-    bet_ = std::min(bet_, balance_);
     if (shoe_.needs_shuffle()) shoe_.refill();
 
     rule_ = rule_next_;

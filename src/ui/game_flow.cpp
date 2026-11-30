@@ -54,6 +54,10 @@ void BlackjackWindow::change_bet(int delta) {
 void BlackjackWindow::deal() {
     if (busy_) return;
     if (bet_editing_) commit_bet_input();
+    if (game_.out_of_chips()) {  // "Restart": back to $1000, then place a bet as usual
+        reset_balance();
+        return;
+    }
     if (!game_.can_deal()) return;  // no bet on the table
 
     bool shuffled = game_.shoe().needs_shuffle();
@@ -239,7 +243,7 @@ void BlackjackWindow::settle() {
     else if (net == 0 && s.returned == s.stake_back)
         audio_.play(Sfx::Push);
 
-    if (game_.out_of_chips()) message_ += "   ·   Out of chips! Deal to restart with $1000";
+    if (game_.out_of_chips()) message_ += "   ·   Out of chips! Press Enter to restart with $1000";
 
     busy_ = false;
     update_controls();
@@ -257,7 +261,7 @@ void BlackjackWindow::update_controls() {
     bool playing = can_act();
     bet_down_.set_sensitive(betting && game_.bet() > 0);
     bet_up_.set_sensitive(betting && game_.bet() + Game::kMinBet <= game_.balance());
-    deal_btn_.set_sensitive(betting && game_.can_deal());
+    deal_btn_.set_sensitive(betting && (game_.can_deal() || game_.out_of_chips()));
     deal_btn_.set_label(game_.out_of_chips() ? "Restart" : "Deal");
     hit_btn_.set_sensitive(playing);
     stand_btn_.set_sensitive(playing);

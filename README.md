@@ -21,7 +21,7 @@ A desktop blackjack game for Linux, written in C++17 with GTK4 (gtkmm) and SDL3.
 - Double down on any first two cards, including after a split
 - Split any pair (including any two 10-value cards) up to 4 hands; split aces get one card each and can't be split again
 - Surrender: **late** by default; can be switched to early or off in the options menu (takes effect the next round)
-- You start with $1000; the minimum bet is $10. Run out of chips and **Deal** becomes **Restart**
+- You start with $1000; the minimum bet is $10. Run out of chips and **Deal** becomes **Restart** (or press Enter): your balance goes back to $1000 and you place a new bet before dealing
 
 ## Building
 

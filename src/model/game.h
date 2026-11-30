@@ -65,8 +65,8 @@ public:
     void set_bet(long amount);  // clamped to [kMinBet, balance]
     void clear_bet();
     void reset_balance();  // back to kStartBalance, with no bet
-    // A bet is placed, or the player is out of chips (dealing then restarts
-    // with kStartBalance).
+    // A bet the balance covers is placed. Once out of chips, reset_balance()
+    // to play on.
     bool can_deal() const;
 
     // ---- a round. Moves that aren't allowed right now do nothing.
