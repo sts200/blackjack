@@ -10,7 +10,10 @@
 
 namespace {
 
+using strategy::Action;
 using strategy::advice;
+using strategy::Allowed;
+using strategy::best_action;
 using strategy::Cell;
 using strategy::chart;
 using strategy::locate;
@@ -109,6 +112,60 @@ TEST(StrategyAdvice, EarlySurrender) {
     EXPECT_EQ(advice(ch, hand({3, 5}), up(1)), "H");    // 8 v A
     EXPECT_EQ(advice(ch, hand({8, 8}), up(1)), "Rp");
     EXPECT_EQ(advice(ch, hand({7, 7}), up(10)), "Rh");
+}
+
+// ---------------------------------------------------------------- judging decisions
+
+constexpr Allowed kAll{true, true, true};
+
+TEST(StrategyBestAction, FollowsTheChartWhenEverythingIsAllowed) {
+    auto ch = chart(SurrenderRule::Late);
+    EXPECT_EQ(best_action(ch, hand({6, 5}), up(10), kAll), Action::Double);
+    EXPECT_EQ(best_action(ch, hand({10, 2}), up(4), kAll), Action::Stand);
+    EXPECT_EQ(best_action(ch, hand({10, 2}), up(2), kAll), Action::Hit);
+    EXPECT_EQ(best_action(ch, hand({8, 8}), up(10), kAll), Action::Split);
+    EXPECT_EQ(best_action(ch, hand({10, 6}), up(10), kAll), Action::Surrender);
+}
+
+TEST(StrategyBestAction, DoubleFallsBack) {
+    auto ch = chart(SurrenderRule::Late);
+    Allowed no_double{false, true, true};
+    EXPECT_EQ(best_action(ch, hand({6, 5}), up(10), no_double), Action::Hit);   // D
+    EXPECT_EQ(best_action(ch, hand({1, 7}), up(3), no_double), Action::Stand);  // Ds
+    EXPECT_EQ(best_action(ch, hand({2, 4, 1, 1}), up(3), no_double), Action::Stand);  // soft 18
+}
+
+TEST(StrategyBestAction, SurrenderFallsBack) {
+    Allowed no_surrender{true, true, false};
+    auto late = chart(SurrenderRule::Late);
+    EXPECT_EQ(best_action(late, hand({10, 6}), up(10), no_surrender), Action::Hit);  // Rh
+    auto early = chart(SurrenderRule::Early);
+    EXPECT_EQ(best_action(early, hand({10, 7}), up(1), no_surrender), Action::Stand);  // Rs
+    EXPECT_EQ(best_action(early, hand({8, 8}), up(1), no_surrender), Action::Split);   // Rp
+    EXPECT_EQ(best_action(early, hand({8, 8}), up(1), kAll), Action::Surrender);
+}
+
+TEST(StrategyBestAction, UnsplittablePairPlaysByItsTotal) {
+    auto ch = chart(SurrenderRule::Late);
+    Allowed no_split{true, false, true};
+    EXPECT_EQ(best_action(ch, hand({8, 8}), up(6), no_split), Action::Stand);    // hard 16 v 6
+    EXPECT_EQ(best_action(ch, hand({8, 8}), up(10), no_split), Action::Surrender);  // 16 v 10
+    EXPECT_EQ(best_action(ch, hand({2, 2}), up(5), no_split), Action::Hit);      // hard 4
+    EXPECT_EQ(best_action(ch, hand({1, 1}), up(6), no_split), Action::Hit);      // soft 12
+    Allowed nothing{false, false, false};
+    EXPECT_EQ(best_action(ch, hand({8, 8}), up(10), nothing), Action::Hit);
+}
+
+TEST(StrategyNames, HandNames) {
+    EXPECT_EQ(strategy::hand_name(hand({10, 6})), "Hard 16");
+    EXPECT_EQ(strategy::hand_name(hand({1, 7})), "Soft 18");
+    EXPECT_EQ(strategy::hand_name(hand({8, 8})), "8,8");
+    EXPECT_EQ(strategy::hand_name(hand({13, 10})), "10,10");
+    EXPECT_EQ(strategy::hand_name(hand({1, 1})), "A,A");
+    EXPECT_EQ(strategy::hand_name(hand({1, 5, 10})), "Hard 16");
+    EXPECT_EQ(std::string(strategy::upcard_name(up(12))), "10");
+    EXPECT_EQ(std::string(strategy::upcard_name(up(1))), "A");
+    EXPECT_EQ(std::string(strategy::action_name(Action::Double)), "Double");
 }
 
 }  // namespace

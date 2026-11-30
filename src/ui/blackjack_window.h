@@ -17,8 +17,10 @@
 #include <gtkmm/drawingarea.h>
 #include <gtkmm/dropdown.h>
 #include <gtkmm/enums.h>
+#include <gtkmm/grid.h>
 #include <gtkmm/label.h>
 #include <gtkmm/overlay.h>
+#include <gtkmm/scrolledwindow.h>
 #include <gtkmm/snapshot.h>
 #include <gtkmm/switch.h>
 #include <gtkmm/window.h>
@@ -32,6 +34,7 @@
 #include "audio/audio.h"
 #include "model/card.h"
 #include "model/game.h"
+#include "model/strategy.h"
 #include "ui/card_layer.h"
 
 class BlackjackWindow : public Gtk::Window {
@@ -224,6 +227,19 @@ private:
     void build_chart_panel();
     void show_chart(bool show);
     void draw_chart(const Cairo::RefPtr<Cairo::Context>& cr, int width, int height);
+    // Decision log: a panel to the right of the table listing each move made
+    // and whether it matches basic strategy.
+    Gtk::Box main_{Gtk::Orientation::HORIZONTAL};
+    Gtk::Box log_panel_{Gtk::Orientation::VERTICAL, 6};
+    Gtk::Label log_title_{"Your decisions"};
+    Gtk::Label log_summary_;
+    Gtk::ScrolledWindow log_scroll_;
+    Gtk::Grid log_grid_;  // row 0 is the header; the newest decision is row 1
+    int log_rows_ = 0, log_matches_ = 0;
+    static constexpr int kLogMax = 200;  // older rows are dropped
+    void build_decision_log();
+    void record_decision(strategy::Action taken);  // call before the move is made
+    void update_log_summary();
     void build_options_menu();
     void show_options(bool show);
     void reset_balance();

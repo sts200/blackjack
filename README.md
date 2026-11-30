@@ -11,6 +11,7 @@ A desktop blackjack game for Linux, written in C++17 with GTK4 (gtkmm) and SDL3.
 - Animated dealing, hole-card flip and chip payouts
 - Sound effects synthesised at start-up (no audio files)
 - Basic strategy chart that highlights the play for your current hand
+- Decision log beside the table: every move you make, the basic strategy move, and your match rate
 - Cards and decks left shown under the shoe
 - Full keyboard control, including typed bets
 

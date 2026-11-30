@@ -63,6 +63,8 @@ int hard_index(const std::vector<ChartRow>& hard, int total) {
 
 int value10(const Card& c) { return std::min(c.rank, 10); }
 
+bool is_pair(const Hand& hand) { return hand.size() == 2 && value10(hand[0]) == value10(hand[1]); }
+
 }  // namespace
 
 Chart chart(SurrenderRule rule) {
@@ -105,10 +107,10 @@ Chart chart(SurrenderRule rule) {
 
 int upcard_column(const Card& up) { return up.rank == 1 ? 9 : value10(up) - 2; }
 
-Cell locate(const Chart& chart, const Hand& hand, const Card& up) {
+Cell locate(const Chart& chart, const Hand& hand, const Card& up, bool pairs) {
     Cell cell;
     HandValue v = evaluate(hand);
-    if (hand.size() == 2 && value10(hand[0]) == value10(hand[1])) {
+    if (pairs && is_pair(hand)) {
         cell.table = Cell::Table::Pairs;
         cell.row = hand[0].rank == 1 ? 0 : 11 - value10(hand[0]);
     } else if (v.soft && v.total >= 13 && v.total <= 20) {
@@ -124,8 +126,8 @@ Cell locate(const Chart& chart, const Hand& hand, const Card& up) {
     return cell;
 }
 
-std::string advice(const Chart& chart, const Hand& hand, const Card& up) {
-    Cell c = locate(chart, hand, up);
+std::string advice(const Chart& chart, const Hand& hand, const Card& up, bool pairs) {
+    Cell c = locate(chart, hand, up, pairs);
     const std::vector<ChartRow>* rows = c.table == Cell::Table::Hard    ? &chart.hard
                                         : c.table == Cell::Table::Soft  ? &chart.soft
                                         : c.table == Cell::Table::Pairs ? &chart.pairs
@@ -133,5 +135,45 @@ std::string advice(const Chart& chart, const Hand& hand, const Card& up) {
     if (!rows) return "";
     return (*rows)[c.row].moves[c.col];
 }
+
+const char* action_name(Action a) {
+    switch (a) {
+        case Action::Hit: return "Hit";
+        case Action::Stand: return "Stand";
+        case Action::Double: return "Double";
+        case Action::Split: return "Split";
+        case Action::Surrender: return "Surrender";
+    }
+    return "";
+}
+
+Action best_action(const Chart& chart, const Hand& hand, const Card& up, Allowed allowed) {
+    std::string m = advice(chart, hand, up);
+    if (m == "Rp" && allowed.surrender) return Action::Surrender;
+    if ((m == "P" || m == "Rp") && allowed.split) return Action::Split;
+    if (m == "P" || m == "Rp") {  // a pair that can't be split: play it by its total
+        HandValue v = evaluate(hand);
+        if (v.soft && v.total == 12) return Action::Hit;  // A,A: not in the soft chart
+        m = advice(chart, hand, up, false);
+    }
+    if (m == "S") return Action::Stand;
+    if (m == "D") return allowed.double_down ? Action::Double : Action::Hit;
+    if (m == "Ds") return allowed.double_down ? Action::Double : Action::Stand;
+    if (m == "Rh") return allowed.surrender ? Action::Surrender : Action::Hit;
+    if (m == "Rs") return allowed.surrender ? Action::Surrender : Action::Stand;
+    if (m == "") return Action::Stand;  // bust: nothing to decide
+    return Action::Hit;
+}
+
+std::string hand_name(const Hand& hand) {
+    if (is_pair(hand)) {
+        std::string c = hand[0].rank == 1 ? "A" : std::to_string(value10(hand[0]));
+        return c + "," + c;
+    }
+    HandValue v = evaluate(hand);
+    return (v.soft ? "Soft " : "Hard ") + std::to_string(v.total);
+}
+
+const char* upcard_name(const Card& up) { return kUpcards[upcard_column(up)]; }
 
 }  // namespace strategy

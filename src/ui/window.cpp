@@ -17,7 +17,7 @@
 
 BlackjackWindow::BlackjackWindow() {
     set_title("Blackjack");
-    set_default_size(1000, 720);
+    set_default_size(1300, 720);
 
     table_.set_expand(true);
     table_.set_size_request(860, 640);
@@ -62,7 +62,10 @@ BlackjackWindow::BlackjackWindow() {
     overlay_.add_overlay(chart_panel_);
     overlay_.add_overlay(options_btn_);
     overlay_.add_overlay(chart_btn_);
-    root_.append(overlay_);
+    build_decision_log();
+    main_.append(overlay_);
+    main_.append(log_panel_);
+    root_.append(main_);
     root_.append(bar_);
     set_child(root_);
 

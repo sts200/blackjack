@@ -8,6 +8,7 @@
 #include "audio/audio.h"
 #include "model/card.h"
 #include "model/game.h"
+#include "model/strategy.h"
 #include "ui/table_layout.h"
 
 // ---------------------------------------------------------------- game flow
@@ -87,6 +88,7 @@ bool BlackjackWindow::can_act() const { return !busy_ && game_.phase() == Phase:
 
 void BlackjackWindow::hit() {
     if (!can_act()) return;
+    record_decision(strategy::Action::Hit);
     if (game_.resolve_peek()) {
         play(Next::Settle);
         return;
@@ -98,6 +100,7 @@ void BlackjackWindow::hit() {
 
 void BlackjackWindow::stand() {
     if (!can_act()) return;
+    record_decision(strategy::Action::Stand);
     if (game_.resolve_peek()) {
         play(Next::Settle);
         return;
@@ -107,6 +110,7 @@ void BlackjackWindow::stand() {
 
 void BlackjackWindow::double_down() {
     if (!can_act() || !game_.can_double()) return;
+    record_decision(strategy::Action::Double);
     if (game_.resolve_peek()) {
         play(Next::Settle);
         return;
@@ -122,6 +126,7 @@ void BlackjackWindow::double_down() {
 // aside to make room), then the active hand gets its second card.
 void BlackjackWindow::split() {
     if (!can_act() || !game_.can_split()) return;
+    record_decision(strategy::Action::Split);
     if (game_.resolve_peek()) {
         play(Next::Settle);
         return;
@@ -148,6 +153,7 @@ void BlackjackWindow::split() {
 
 void BlackjackWindow::surrender() {
     if (!can_act() || !game_.can_surrender()) return;
+    record_decision(strategy::Action::Surrender);
     play(game_.surrender());
 }
 

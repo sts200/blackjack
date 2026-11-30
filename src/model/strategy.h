@@ -40,9 +40,33 @@ struct Cell {
 };
 
 int upcard_column(const Card& up);
-Cell locate(const Chart& chart, const Hand& hand, const Card& up);
+// With `pairs` false, a pair is looked up by its total instead (for a pair
+// that can't be split).
+Cell locate(const Chart& chart, const Hand& hand, const Card& up, bool pairs = true);
 
 // The chart's move for this hand, or "" if it has none (a bust hand).
-std::string advice(const Chart& chart, const Hand& hand, const Card& up);
+std::string advice(const Chart& chart, const Hand& hand, const Card& up, bool pairs = true);
+
+// ---- judging a decision
+
+enum class Action { Hit, Stand, Double, Split, Surrender };
+const char* action_name(Action a);  // "Hit", "Stand", ...
+
+// Which moves the player may make right now.
+struct Allowed {
+    bool double_down = true;
+    bool split = true;
+    bool surrender = true;
+};
+
+// The move basic strategy makes, given what's allowed: "double, else hit"
+// becomes Hit when doubling isn't allowed, a pair that can't be split is
+// played by its total, and so on.
+Action best_action(const Chart& chart, const Hand& hand, const Card& up, Allowed allowed);
+
+// "Hard 16", "Soft 18" or "8,8" (any two tens are "10,10").
+std::string hand_name(const Hand& hand);
+// "2" ... "10", "A" (face cards are "10").
+const char* upcard_name(const Card& up);
 
 }  // namespace strategy
